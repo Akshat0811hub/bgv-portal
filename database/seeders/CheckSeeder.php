@@ -9,8 +9,13 @@ class CheckSeeder extends Seeder
 {
     public function run(): void
     {
-        // Deactivate old National ID verification
-        Check::where('slug', 'national_id_verification')->update(['active' => false]);
+        // Deactivate old combined/replaced checks
+        Check::whereIn('slug', [
+            'national_id_verification',
+            'employment_verification',
+            'education_verification',
+            'reference_checks',
+        ])->update(['active' => false]);
 
         $schema = config('checks');
 

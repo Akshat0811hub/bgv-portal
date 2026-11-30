@@ -38,45 +38,75 @@ return [
         ],
     ],
 
-    'Employment Verification' => [
-        'Employment 1' => [
+    'Employment Verification 1' => [
+        '_self' => [
             ['name' => 'organization',        'label' => 'Organization Name'],
             ['name' => 'designation',         'label' => 'Designation'],
             ['name' => 'tenure',              'label' => 'Tenure'],
-            ['name' => '_file_emp1',          'label' => 'Upload Employment 1 Proof', 'type' => 'file'],
-        ],
-        'Employment 2' => [
-            ['name' => 'organization',        'label' => 'Organization Name'],
-            ['name' => 'designation',         'label' => 'Designation'],
-            ['name' => 'tenure',              'label' => 'Tenure'],
-            ['name' => '_file_emp2',          'label' => 'Upload Employment 2 Proof', 'type' => 'file'],
+            ['name' => '_file',               'label' => 'Upload Employment 1 Proof', 'type' => 'file'],
         ],
     ],
 
-    'Education Verification' => [
-        'Education 1' => [
-            ['name' => 'university',          'label' => 'University / Board / Institution'],
-            ['name' => 'degree',              'label' => 'Degree / Course'],
-            ['name' => 'year',                'label' => 'Year of Passing'],
-            ['name' => '_file_edu1',          'label' => 'Upload Certificate / Transcript', 'type' => 'file'],
+    'Employment Verification 2' => [
+        '_self' => [
+            ['name' => 'organization',        'label' => 'Organization Name'],
+            ['name' => 'designation',         'label' => 'Designation'],
+            ['name' => 'tenure',              'label' => 'Tenure'],
+            ['name' => '_file',               'label' => 'Upload Employment 2 Proof', 'type' => 'file'],
         ],
-        'Education 2' => [
-            ['name' => 'university',          'label' => 'University / Board / Institution'],
-            ['name' => 'degree',              'label' => 'Degree / Course'],
-            ['name' => 'year',                'label' => 'Year of Passing'],
-            ['name' => '_file_edu2',          'label' => 'Upload Certificate / Transcript', 'type' => 'file'],
+    ],
+
+    'Employment Verification 3' => [
+        '_self' => [
+            ['name' => 'organization',        'label' => 'Organization Name'],
+            ['name' => 'designation',         'label' => 'Designation'],
+            ['name' => 'tenure',              'label' => 'Tenure'],
+            ['name' => '_file',               'label' => 'Upload Employment 3 Proof', 'type' => 'file'],
         ],
-        'Education 3' => [
-            ['name' => 'university',          'label' => 'University / Board / Institution'],
-            ['name' => 'degree',              'label' => 'Degree / Course'],
-            ['name' => 'year',                'label' => 'Year of Passing'],
-            ['name' => '_file_edu3',          'label' => 'Upload Certificate / Transcript', 'type' => 'file'],
+    ],
+
+    'Employment Verification 4' => [
+        '_self' => [
+            ['name' => 'organization',        'label' => 'Organization Name'],
+            ['name' => 'designation',         'label' => 'Designation'],
+            ['name' => 'tenure',              'label' => 'Tenure'],
+            ['name' => '_file',               'label' => 'Upload Employment 4 Proof', 'type' => 'file'],
         ],
-        'Education 4' => [
+    ],
+
+    'Education Verification 1' => [
+        '_self' => [
             ['name' => 'university',          'label' => 'University / Board / Institution'],
             ['name' => 'degree',              'label' => 'Degree / Course'],
             ['name' => 'year',                'label' => 'Year of Passing'],
-            ['name' => '_file_edu4',          'label' => 'Upload Certificate / Transcript', 'type' => 'file'],
+            ['name' => '_file',               'label' => 'Upload Certificate / Transcript', 'type' => 'file'],
+        ],
+    ],
+
+    'Education Verification 2' => [
+        '_self' => [
+            ['name' => 'university',          'label' => 'University / Board / Institution'],
+            ['name' => 'degree',              'label' => 'Degree / Course'],
+            ['name' => 'year',                'label' => 'Year of Passing'],
+            ['name' => '_file',               'label' => 'Upload Certificate / Transcript', 'type' => 'file'],
+        ],
+    ],
+
+    'Education Verification 3' => [
+        '_self' => [
+            ['name' => 'university',          'label' => 'University / Board / Institution'],
+            ['name' => 'degree',              'label' => 'Degree / Course'],
+            ['name' => 'year',                'label' => 'Year of Passing'],
+            ['name' => '_file',               'label' => 'Upload Certificate / Transcript', 'type' => 'file'],
+        ],
+    ],
+
+    'Education Verification 4' => [
+        '_self' => [
+            ['name' => 'university',          'label' => 'University / Board / Institution'],
+            ['name' => 'degree',              'label' => 'Degree / Course'],
+            ['name' => 'year',                'label' => 'Year of Passing'],
+            ['name' => '_file',               'label' => 'Upload Certificate / Transcript', 'type' => 'file'],
         ],
     ],
 
@@ -98,14 +128,17 @@ return [
         ],
     ],
 
-    'Reference Checks' => [
-        'Reference 1' => [
+    'Reference 1' => [
+        '_self' => [
             ['name' => 'refName',             'label' => 'Referee Name'],
             ['name' => 'refDesignation',      'label' => 'Referee Designation / Relation'],
             ['name' => 'refPhone',            'label' => 'Referee Contact Number'],
             ['name' => 'refEmail',            'label' => 'Referee Email'],
         ],
-        'Reference 2' => [
+    ],
+
+    'Reference 2' => [
+        '_self' => [
             ['name' => 'refName',             'label' => 'Referee Name'],
             ['name' => 'refDesignation',      'label' => 'Referee Designation / Relation'],
             ['name' => 'refPhone',            'label' => 'Referee Contact Number'],
