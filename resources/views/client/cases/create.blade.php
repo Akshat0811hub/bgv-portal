@@ -30,20 +30,16 @@
                         <input name="candidate_name" type="text" required class="form-input" value="{{ old('candidate_name') }}" placeholder="Candidate's full name">
                     </div>
                     <div>
-                        <label class="form-label">Email Address <span class="text-red-500">*</span></label>
-                        <input name="candidate_email" type="email" required class="form-input" value="{{ old('candidate_email') }}" placeholder="candidate@email.com">
+                        <label class="form-label">Email Address <span class="text-xs text-[#94a3b8] font-normal">(Optional)</span></label>
+                        <input name="candidate_email" type="email" class="form-input" value="{{ old('candidate_email') }}" placeholder="candidate@email.com">
                     </div>
                     <div>
                         <label class="form-label">Father's Name</label>
                         <input name="candidate_father_name" type="text" class="form-input" value="{{ old('candidate_father_name') }}" placeholder="Father's full name">
                     </div>
-                    <div>
+                    <div class="sm:col-span-2">
                         <label class="form-label">Phone Number</label>
                         <input name="candidate_phone" type="tel" class="form-input" value="{{ old('candidate_phone') }}" placeholder="+91 XXXXX XXXXX">
-                    </div>
-                    <div class="sm:col-span-2">
-                        <label class="form-label">Designation / Role</label>
-                        <input name="candidate_designation" type="text" class="form-input" value="{{ old('candidate_designation') }}" placeholder="e.g. Software Engineer">
                     </div>
                 </div>
             </div>
@@ -117,14 +113,13 @@
 
         <div class="alert-info js-sendlink-only">
             <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-            <span>The candidate will receive an email with a secure link to submit their documents. Anything you enter above is pre-filled for them.</span>
+            <span>The case will be created and an upload link will be generated. You can click "Send Upload Link" from the case page whenever you are ready.</span>
         </div>
 
         <div class="flex items-center gap-2.5 pt-1">
             <button type="submit" id="submit-btn" class="btn-primary !px-5 !py-2" disabled>
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
-                <span class="js-label-send">Create Case &amp; Notify Candidate</span>
-                <span class="js-label-upload" style="display:none">Create Case</span>
+                <span>Create Case</span>
             </button>
             <a href="{{ route('client.cases.index') }}" class="btn-outline !px-4 !py-2">Cancel</a>
         </div>

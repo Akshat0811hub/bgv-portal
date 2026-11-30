@@ -258,8 +258,8 @@
                         <input type="text" name="candidate_name" value="{{ $case->candidate_name }}" required class="form-input !py-2">
                     </div>
                     <div>
-                        <label class="form-label">Email Address *</label>
-                        <input type="email" name="candidate_email" value="{{ $case->candidate_email }}" required class="form-input !py-2">
+                        <label class="form-label">Email Address <span class="text-xs text-[#94a3b8] font-normal">(Optional)</span></label>
+                        <input type="email" name="candidate_email" value="{{ $case->candidate_email }}" class="form-input !py-2">
                     </div>
                     <div>
                         <label class="form-label">Father's Name</label>
@@ -334,7 +334,7 @@
                     @csrf
                     <button type="submit" class="btn-outline btn-sm w-full justify-center">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
-                        {{ $case->uploadToken ? 'Resend Candidate Upload Link' : 'Generate & Send Upload Link' }}
+                        {{ $case->uploadToken ? 'Send / Resend Upload Link to Candidate' : 'Send Upload Link to Candidate' }}
                     </button>
                 </form>
             </div>

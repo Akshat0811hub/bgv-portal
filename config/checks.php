@@ -1,14 +1,17 @@
 <?php
 
 return [
-    'National ID Verification' => [
+    'Aadhaar Card' => [
         '_self' => [
-            ['name' => 'aadhaar',        'label' => 'Aadhaar Number'],
-            ['name' => 'pan',            'label' => 'PAN Number'],
-            ['name' => 'passport',       'label' => 'Passport Number'],
-            ['name' => 'voter',          'label' => 'Voter ID Number'],
-            ['name' => 'drivingLicence', 'label' => 'Driving Licence Number'],
-            ['name' => '_file',          'label' => 'Upload ID Document', 'type' => 'file'],
+            ['name' => 'aadhaar_number', 'label' => 'Aadhaar Number'],
+            ['name' => '_file',          'label' => 'Upload Aadhaar Card Document', 'type' => 'file'],
+        ],
+    ],
+
+    'PAN Card' => [
+        '_self' => [
+            ['name' => 'pan_number',     'label' => 'PAN Number'],
+            ['name' => '_file',          'label' => 'Upload PAN Card Document', 'type' => 'file'],
         ],
     ],
 
@@ -36,26 +39,44 @@ return [
     ],
 
     'Employment Verification' => [
-        'Current Employment' => [
+        'Employment 1' => [
             ['name' => 'organization',        'label' => 'Organization Name'],
             ['name' => 'designation',         'label' => 'Designation'],
             ['name' => 'tenure',              'label' => 'Tenure'],
-            ['name' => '_file_current',       'label' => 'Upload Current Employment Proof', 'type' => 'file'],
+            ['name' => '_file_emp1',          'label' => 'Upload Employment 1 Proof', 'type' => 'file'],
         ],
-        'Previous Employment' => [
+        'Employment 2' => [
             ['name' => 'organization',        'label' => 'Organization Name'],
             ['name' => 'designation',         'label' => 'Designation'],
             ['name' => 'tenure',              'label' => 'Tenure'],
-            ['name' => '_file_previous',      'label' => 'Upload Previous Employment Proof', 'type' => 'file'],
+            ['name' => '_file_emp2',          'label' => 'Upload Employment 2 Proof', 'type' => 'file'],
         ],
     ],
 
     'Education Verification' => [
-        '_self' => [
-            ['name' => 'university',          'label' => 'University'],
-            ['name' => 'degree',              'label' => 'Degree'],
+        'Education 1' => [
+            ['name' => 'university',          'label' => 'University / Board / Institution'],
+            ['name' => 'degree',              'label' => 'Degree / Course'],
             ['name' => 'year',                'label' => 'Year of Passing'],
-            ['name' => '_file',               'label' => 'Upload Certificate / Transcript', 'type' => 'file'],
+            ['name' => '_file_edu1',          'label' => 'Upload Certificate / Transcript', 'type' => 'file'],
+        ],
+        'Education 2' => [
+            ['name' => 'university',          'label' => 'University / Board / Institution'],
+            ['name' => 'degree',              'label' => 'Degree / Course'],
+            ['name' => 'year',                'label' => 'Year of Passing'],
+            ['name' => '_file_edu2',          'label' => 'Upload Certificate / Transcript', 'type' => 'file'],
+        ],
+        'Education 3' => [
+            ['name' => 'university',          'label' => 'University / Board / Institution'],
+            ['name' => 'degree',              'label' => 'Degree / Course'],
+            ['name' => 'year',                'label' => 'Year of Passing'],
+            ['name' => '_file_edu3',          'label' => 'Upload Certificate / Transcript', 'type' => 'file'],
+        ],
+        'Education 4' => [
+            ['name' => 'university',          'label' => 'University / Board / Institution'],
+            ['name' => 'degree',              'label' => 'Degree / Course'],
+            ['name' => 'year',                'label' => 'Year of Passing'],
+            ['name' => '_file_edu4',          'label' => 'Upload Certificate / Transcript', 'type' => 'file'],
         ],
     ],
 
@@ -78,16 +99,17 @@ return [
     ],
 
     'Reference Checks' => [
-        'Professional Reference' => [
+        'Reference 1' => [
             ['name' => 'refName',             'label' => 'Referee Name'],
-            ['name' => 'refEmail',            'label' => 'Referee Email'],
+            ['name' => 'refDesignation',      'label' => 'Referee Designation / Relation'],
             ['name' => 'refPhone',            'label' => 'Referee Contact Number'],
-            ['name' => 'refDesignation',      'label' => 'Referee Designation'],
+            ['name' => 'refEmail',            'label' => 'Referee Email'],
         ],
-        'Personal Reference' => [
-            ['name' => 'name',                'label' => 'Name'],
-            ['name' => 'phone',               'label' => 'Contact Number'],
-            ['name' => 'relation',            'label' => 'Relation'],
+        'Reference 2' => [
+            ['name' => 'refName',             'label' => 'Referee Name'],
+            ['name' => 'refDesignation',      'label' => 'Referee Designation / Relation'],
+            ['name' => 'refPhone',            'label' => 'Referee Contact Number'],
+            ['name' => 'refEmail',            'label' => 'Referee Email'],
         ],
     ],
 

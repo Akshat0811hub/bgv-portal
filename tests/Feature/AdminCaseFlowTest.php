@@ -71,12 +71,9 @@ class AdminCaseFlowTest extends TestCase
         $this->assertNotNull($doc);
         $this->assertSame('admin', $doc->uploaded_by_role);
         $this->assertSame($this->admin->id, $doc->uploaded_by);
-        Mail::assertSent(CandidateInviteMail::class, fn ($mail) =>
-            $mail->hasTo('john@example.test') && ! $mail->requestDocuments
-        );
     }
 
-    public function test_send_link_mode_emails_candidate(): void
+    public function test_send_link_mode_creates_token_and_sends_email_on_button_click(): void
     {
         Mail::fake();
 
@@ -90,7 +87,12 @@ class AdminCaseFlowTest extends TestCase
 
         $case = Cases::first();
         $this->assertNotNull($case->uploadToken);
-        Mail::assertSent(CandidateInviteMail::class, fn ($m) => $m->hasTo('link@example.test') && $m->requestDocuments);
+        // Link is not sent automatically on creation
+        Mail::assertNothingSent();
+
+        // Clicking the send link button sends the email
+        $this->actingAs($this->admin)->post(route('admin.cases.resend-link', $case));
+        Mail::assertSent(CandidateInviteMail::class, fn ($m) => $m->hasTo('link@example.test'));
     }
 
     public function test_client_creation_notifies_candidate_in_every_mode(): void

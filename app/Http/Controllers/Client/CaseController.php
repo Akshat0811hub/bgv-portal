@@ -54,7 +54,7 @@ class CaseController extends Controller
 
         $data = $request->validate([
             'candidate_name' => 'required|string|max:150',
-            'candidate_email' => 'required|email|max:255',
+            'candidate_email' => 'nullable|email|max:255',
             'candidate_phone' => ['nullable', 'string', 'max:20', 'regex:/^[0-9\+\-\s\(\)]+$/'],
             'candidate_father_name' => 'nullable|string|max:150',
             'candidate_designation' => 'nullable|string|max:100',
@@ -74,7 +74,7 @@ class CaseController extends Controller
                 'created_by' => $user->id,
                 'status' => 'Pending',
                 'candidate_name' => $data['candidate_name'],
-                'candidate_email' => $data['candidate_email'],
+                'candidate_email' => $data['candidate_email'] ?? null,
                 'candidate_phone' => $data['candidate_phone'] ?? null,
                 'candidate_father_name' => $data['candidate_father_name'] ?? null,
                 'candidate_designation' => $data['candidate_designation'] ?? null,
@@ -99,28 +99,8 @@ class CaseController extends Controller
         $case->uploadToken()->create(['token' => $token, 'expires_at' => now()->addDays(7)]);
         $case->load('uploadToken');
 
-        // Notify every candidate; request documents only in send-link mode.
-        $smtpActive = \App\Models\Setting::applyMailConfig();
-        $mailError = null;
-        try {
-            Mail::to($case->candidate_email)->send(new CandidateInviteMail($case, $token, requestDocuments: $data['mode'] === 'send_link'));
-        } catch (\Throwable $e) {
-            $mailError = $e->getMessage();
-            Log::warning('Failed to send candidate invite email: '.$mailError);
-        }
-
-        if ($mailError) {
-            return redirect()->route('client.cases.show', $case)
-                ->with('warning', "Case created! Link is ready below, but email failed ({$mailError}).");
-        }
-
-        if (! $smtpActive) {
-            return redirect()->route('client.cases.show', $case)
-                ->with('warning', "Case created & upload link ready! (Email not sent to Gmail because SMTP is not configured in Admin → Email Settings yet.)");
-        }
-
         return redirect()->route('client.cases.show', $case)
-            ->with('success', "Case created and notification emailed to {$case->candidate_email}.");
+            ->with('success', 'Case created successfully! Upload link is ready below. Click "Send Upload Link" to email it to the candidate.');
     }
 
     public function show(Cases $case)
@@ -188,7 +168,7 @@ class CaseController extends Controller
 
         $data = $request->validate([
             'candidate_name' => 'required|string|max:150',
-            'candidate_email' => 'required|email|max:255',
+            'candidate_email' => 'nullable|email|max:255',
             'candidate_phone' => ['nullable', 'string', 'max:20', 'regex:/^[0-9\+\-\s\(\)]+$/'],
             'candidate_father_name' => 'nullable|string|max:150',
             'candidate_designation' => 'nullable|string|max:100',
@@ -203,6 +183,10 @@ class CaseController extends Controller
     {
         if ($case->client_organization_id !== auth()->user()->client_organization_id) {
             abort(403);
+        }
+
+        if (empty($case->candidate_email)) {
+            return back()->with('error', 'Cannot send email: Candidate has no email address. Please update candidate email first or copy/share the link manually.');
         }
 
         $case->load('checks', 'clientOrganization', 'uploadToken');
