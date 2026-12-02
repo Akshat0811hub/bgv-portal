@@ -89,13 +89,35 @@ class Cases extends Model
 
         $this->update($updates);
 
-        // Notify the initiating client user when a case transitions to Completed
+        // Notify the client users when a case transitions to Completed
         if (! $wasCompleted && $nowCompleted) {
             $this->loadMissing('createdBy');
-            $recipient = $this->createdBy?->email;
-            if ($recipient) {
+
+            $recipients = collect();
+            if ($this->client_organization_id) {
+                $orgEmails = User::where('client_organization_id', $this->client_organization_id)
+                    ->where('role', '!=', 'admin')
+                    ->where('is_verified', true)
+                    ->pluck('email');
+                $recipients = $recipients->merge($orgEmails);
+            }
+
+            if ($this->createdBy && ! $this->createdBy->isAdmin() && $this->createdBy->email) {
+                $recipients->push($this->createdBy->email);
+            }
+
+            if ($recipients->isEmpty() && $this->createdBy?->email) {
+                $recipients->push($this->createdBy->email);
+            }
+
+            $recipients = $recipients->filter()->unique()->values();
+
+            if ($recipients->isNotEmpty()) {
                 try {
-                    \Illuminate\Support\Facades\Mail::to($recipient)->send(new \App\Mail\CaseCompletedMail($this));
+                    Setting::applyMailConfig();
+                    foreach ($recipients as $recipient) {
+                        \Illuminate\Support\Facades\Mail::to($recipient)->send(new \App\Mail\CaseCompletedMail($this));
+                    }
                 } catch (\Throwable $e) {
                     \Illuminate\Support\Facades\Log::warning('Failed to send case completion email: ' . $e->getMessage());
                 }
@@ -107,13 +129,28 @@ class Cases extends Model
     {
         return DB::transaction(function () {
             $prefix = 'OV-' . date('Y') . '-';
-            $last = self::where('case_number', 'like', $prefix . '%')
-                ->orderByRaw('LENGTH(case_number) DESC')
-                ->orderByDesc('case_number')
+            $existing = self::where('case_number', 'like', $prefix . '%')
                 ->lockForUpdate()
-                ->value('case_number');
-            $next = $last ? ((int) substr($last, strlen($prefix))) + 1 : 1;
-            return $prefix . str_pad((string) $next, 5, '0', STR_PAD_LEFT);
+                ->pluck('case_number');
+
+            $max = 0;
+            foreach ($existing as $num) {
+                $suffix = substr((string) $num, strlen($prefix));
+                if (ctype_digit($suffix)) {
+                    $val = (int) $suffix;
+                    if ($val > $max) {
+                        $max = $val;
+                    }
+                }
+            }
+
+            $next = $max + 1;
+            do {
+                $candidate = $prefix . str_pad((string) $next, 5, '0', STR_PAD_LEFT);
+                $next++;
+            } while (self::where('case_number', $candidate)->exists());
+
+            return $candidate;
         });
     }
 }

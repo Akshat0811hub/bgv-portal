@@ -179,6 +179,33 @@ class CaseController extends Controller
         return back()->with('success', 'Candidate details updated.');
     }
 
+    public function destroy(Cases $case)
+    {
+        if ($case->client_organization_id !== auth()->user()->client_organization_id) {
+            abort(403);
+        }
+
+        $caseNumber = $case->case_number;
+        $candidateName = $case->candidate_name;
+
+        $case->load('documents');
+        foreach ($case->documents as $doc) {
+            if ($doc->stored_path) {
+                \Illuminate\Support\Facades\Storage::disk('local')->delete($doc->stored_path);
+            }
+        }
+
+        DB::transaction(function () use ($case) {
+            $case->uploadToken()->delete();
+            $case->documents()->delete();
+            $case->checks()->delete();
+            $case->delete();
+        });
+
+        return redirect()->route('client.cases.index')
+            ->with('success', "Case {$caseNumber} ({$candidateName}) has been deleted.");
+    }
+
     public function resendLink(Cases $case)
     {
         if ($case->client_organization_id !== auth()->user()->client_organization_id) {

@@ -53,6 +53,7 @@ Route::middleware(['auth', AdminMiddleware::class])->prefix('admin')->name('admi
     Route::get('/cases/create', [AdminCase::class, 'create'])->name('cases.create');
     Route::post('/cases', [AdminCase::class, 'store'])->name('cases.store');
     Route::get('/cases/{case}', [AdminCase::class, 'show'])->name('cases.show');
+    Route::delete('/cases/{case}', [AdminCase::class, 'destroy'])->name('cases.destroy');
     Route::get('/cases/{case}/report', [AdminCase::class, 'report'])->name('cases.report');
     Route::patch('/cases/{case}/candidate', [AdminCase::class, 'updateCandidate'])->name('cases.candidate.update');
     Route::post('/cases/{case}/checks', [AdminCase::class, 'addCheck'])->name('cases.checks.store');
@@ -93,6 +94,7 @@ Route::middleware(['auth', ClientMiddleware::class])->prefix('client')->name('cl
     Route::get('/cases/create', [ClientCase::class, 'create'])->name('cases.create');
     Route::post('/cases', [ClientCase::class, 'store'])->name('cases.store');
     Route::get('/cases/{case}', [ClientCase::class, 'show'])->name('cases.show');
+    Route::delete('/cases/{case}', [ClientCase::class, 'destroy'])->name('cases.destroy');
     Route::get('/cases/{case}/report', [ClientCase::class, 'report'])->name('cases.report');
     Route::patch('/cases/{case}/candidate', [ClientCase::class, 'updateCandidate'])->name('cases.candidate.update');
     Route::post('/cases/{case}/resend-link', [ClientCase::class, 'resendLink'])->name('cases.resend-link');

@@ -71,6 +71,13 @@
                                 <a href="{{ route('client.cases.report', $case) }}" class="btn-outline btn-sm" title="Download PDF Report">PDF</a>
                             @endif
                             <a href="{{ route('client.cases.show', $case) }}" class="btn-primary btn-sm">View</a>
+                            <form method="POST" action="{{ route('client.cases.destroy', $case) }}"
+                                  onsubmit="return confirm('Are you sure you want to permanently delete case {{ $case->case_number }} ({{ addslashes($case->candidate_name) }})? All checks and uploaded documents will be removed.');">
+                                @csrf @method('DELETE')
+                                <button type="submit" class="inline-flex items-center px-2.5 py-1.5 rounded-lg text-xs font-semibold text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 transition-colors" title="Delete Candidate Case">
+                                    Delete
+                                </button>
+                            </form>
                         </div>
                     </td>
                 </tr>

@@ -162,19 +162,24 @@ class CaseController extends Controller
         );
         $case->load('uploadToken');
 
-        try {
-            Mail::to($case->candidate_email)->send(new InsufficiencyMail(
-                case: $case,
-                token: $token,
-                checkName: $check->display_name,
-                reason: $data['reason'] ?? null,
-                expiresAt: $case->uploadToken->expires_at,
-            ));
-        } catch (\Throwable $e) {
-            Log::warning('Failed to send insufficiency email: '.$e->getMessage());
+        if (! empty($case->candidate_email)) {
+            try {
+                \App\Models\Setting::applyMailConfig();
+                Mail::to($case->candidate_email)->send(new InsufficiencyMail(
+                    case: $case,
+                    token: $token,
+                    checkName: $check->display_name,
+                    reason: $data['reason'] ?? null,
+                    expiresAt: $case->uploadToken->expires_at,
+                ));
+            } catch (\Throwable $e) {
+                Log::warning('Failed to send insufficiency email: '.$e->getMessage());
+            }
         }
 
-        return back()->with('success', 'Insufficiency raised and the candidate has been notified.');
+        return back()->with('success', ! empty($case->candidate_email)
+            ? 'Insufficiency raised and the candidate has been notified.'
+            : 'Insufficiency raised. (No candidate email on file — share the upload link manually.)');
     }
 
     private function sendInvite(Cases $case, string $token, bool $reminder = false, bool $requestDocuments = true): array
@@ -206,7 +211,7 @@ class CaseController extends Controller
     {
         $data = $request->validate([
             'candidate_name' => 'required|string|max:150',
-            'candidate_email' => 'required|email|max:255',
+            'candidate_email' => 'nullable|email|max:255',
             'candidate_phone' => ['nullable', 'string', 'max:20', 'regex:/^[0-9\+\-\s\(\)]+$/'],
             'candidate_father_name' => 'nullable|string|max:150',
             'candidate_designation' => 'nullable|string|max:100',
@@ -215,6 +220,29 @@ class CaseController extends Controller
         $case->update($data);
 
         return back()->with('success', 'Candidate profile updated.');
+    }
+
+    public function destroy(Cases $case)
+    {
+        $caseNumber = $case->case_number;
+        $candidateName = $case->candidate_name;
+
+        $case->load('documents');
+        foreach ($case->documents as $doc) {
+            if ($doc->stored_path) {
+                \Illuminate\Support\Facades\Storage::disk('local')->delete($doc->stored_path);
+            }
+        }
+
+        DB::transaction(function () use ($case) {
+            $case->uploadToken()->delete();
+            $case->documents()->delete();
+            $case->checks()->delete();
+            $case->delete();
+        });
+
+        return redirect()->route('admin.cases.index')
+            ->with('success', "Case {$caseNumber} ({$candidateName}) has been deleted.");
     }
 
     public function addCheck(Request $request, Cases $case)
