@@ -41,6 +41,27 @@ class AdminCaseFlowTest extends TestCase
             ->assertSee('Acme Corp');
     }
 
+    public function test_case_creation_continues_after_six_digit_case_numbers(): void
+    {
+        $prefix = 'OV-' . date('Y') . '-';
+        foreach (['100000', '99999'] as $suffix) {
+            Cases::create([
+                'case_number' => $prefix . $suffix,
+                'candidate_name' => 'Existing candidate',
+                'created_by' => $this->admin->id,
+                'case_start_date' => today(),
+            ]);
+        }
+
+        $this->actingAs($this->admin)->post(route('admin.cases.store'), [
+            'candidate_name' => 'Numbering test',
+            'mode' => 'admin_upload',
+            'checks' => [\App\Models\Check::where('active', true)->firstOrFail()->slug],
+        ])->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('cases', ['case_number' => $prefix . '100001']);
+    }
+
     public function test_admin_upload_mode_creates_case_and_captures_data(): void
     {
         Mail::fake();

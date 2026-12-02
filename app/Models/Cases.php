@@ -108,6 +108,7 @@ class Cases extends Model
         return DB::transaction(function () {
             $prefix = 'OV-' . date('Y') . '-';
             $last = self::where('case_number', 'like', $prefix . '%')
+                ->orderByRaw('LENGTH(case_number) DESC')
                 ->orderByDesc('case_number')
                 ->lockForUpdate()
                 ->value('case_number');

@@ -86,7 +86,7 @@ class CaseController extends Controller
             }
 
             return $case;
-        });
+        }, attempts: 5);
 
         $case->load('checks', 'clientOrganization');
 
