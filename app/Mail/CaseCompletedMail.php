@@ -19,8 +19,12 @@ class CaseCompletedMail extends Mailable
 
     public function envelope(): Envelope
     {
+        $fromAddress = config('mail.from.address');
+        $fromName = config('mail.from.name', 'Orbit Verify');
+
         return new Envelope(
-            subject: "BGV Report Ready: {$this->case->candidate_name} ({$this->case->case_number}) - Orbit Verify"
+            subject: "BGV Report Ready: {$this->case->candidate_name} ({$this->case->case_number}) - Orbit Verify",
+            replyTo: $fromAddress ? [new \Illuminate\Mail\Mailables\Address($fromAddress, $fromName)] : [],
         );
     }
 

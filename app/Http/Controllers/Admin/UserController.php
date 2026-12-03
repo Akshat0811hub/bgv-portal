@@ -58,22 +58,24 @@ class UserController extends Controller
         // Send credentials AFTER the user is committed — a mail failure must not
         // undo a successful account creation.
         $emailed = true;
+        $mailError = null;
         try {
             \App\Models\Setting::applyMailConfig();
             if (in_array(config('mail.default'), ['log', 'array'])) {
-                throw new \RuntimeException('Live email delivery is not configured.');
+                throw new \RuntimeException('Mail Driver is set to Log Only. Go to Admin → Email Settings and switch Mail Driver to SMTP.');
             }
             Mail::to($user->email)->send(new UserCredentialsMail($user, $data['password']));
         } catch (\Throwable $e) {
             $emailed = false;
-            Log::warning('Failed to send user credentials email: '.$e->getMessage());
+            $mailError = $e->getMessage();
+            Log::warning('Failed to send user credentials email: '.$mailError);
         }
 
         return $emailed
             ? redirect()->route('admin.users.index')
                 ->with('success', "Account created for {$user->name} and credentials emailed to {$user->email}.")
             : redirect()->route('admin.users.index')
-                ->with('warning', "Account created for {$user->name}, but the credentials email could not be sent. Share the temporary password manually and check your mail settings.");
+                ->with('warning', "Account created for {$user->name}, but the credentials email could not be sent ({$mailError}). Share the temporary password manually and check Admin → Email Settings.");
     }
 
     public function toggleStatus(User $user)

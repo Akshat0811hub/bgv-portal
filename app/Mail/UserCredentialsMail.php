@@ -20,7 +20,13 @@ class UserCredentialsMail extends Mailable
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: 'Your Orbit Verify Account Credentials');
+        $fromAddress = config('mail.from.address');
+        $fromName = config('mail.from.name', 'Orbit Verify');
+
+        return new Envelope(
+            subject: 'Your Orbit Verify Account Credentials',
+            replyTo: $fromAddress ? [new \Illuminate\Mail\Mailables\Address($fromAddress, $fromName)] : [],
+        );
     }
 
     public function content(): Content
