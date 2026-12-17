@@ -56,24 +56,6 @@ return [
         ],
     ],
 
-    'Employment Verification 3' => [
-        '_self' => [
-            ['name' => 'organization',        'label' => 'Organization Name'],
-            ['name' => 'designation',         'label' => 'Designation'],
-            ['name' => 'tenure',              'label' => 'Tenure'],
-            ['name' => '_file',               'label' => 'Upload Employment 3 Proof', 'type' => 'file'],
-        ],
-    ],
-
-    'Employment Verification 4' => [
-        '_self' => [
-            ['name' => 'organization',        'label' => 'Organization Name'],
-            ['name' => 'designation',         'label' => 'Designation'],
-            ['name' => 'tenure',              'label' => 'Tenure'],
-            ['name' => '_file',               'label' => 'Upload Employment 4 Proof', 'type' => 'file'],
-        ],
-    ],
-
     'Education Verification 1' => [
         '_self' => [
             ['name' => 'university',          'label' => 'University / Board / Institution'],
@@ -166,10 +148,9 @@ return [
 
     'Credit History Check' => [
         '_self' => [
-            ['name' => 'candidateName',       'label' => 'Candidate Name'],
-            ['name' => 'address',             'label' => 'Address'],
-            ['name' => 'dob',                 'label' => 'Date of Birth', 'type' => 'date'],
-            ['name' => '_file',               'label' => 'Upload Credit Report', 'type' => 'file'],
+            ['name' => 'mobile',              'label' => 'Mobile', 'placeholder' => 'Enter your mobile no.'],
+            ['name' => 'pan',                 'label' => 'PAN',    'placeholder' => 'Enter your pan number'],
+            ['name' => 'candidateName',       'label' => 'Name',   'placeholder' => 'Enter your name'],
         ],
     ],
 
