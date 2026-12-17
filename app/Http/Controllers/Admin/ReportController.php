@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Cases;
 use App\Models\ClientOrganization;
+use App\Support\MisCsv;
 use Illuminate\Http\Request;
 
 class ReportController extends Controller
@@ -67,15 +68,15 @@ class ReportController extends Controller
 
             foreach ($cases as $case) {
                 fputcsv($out, [
-                    $case->clientOrganization?->name ?? '—',
-                    $case->candidate_name,
+                    MisCsv::text($case->clientOrganization?->name ?? '—'),
+                    MisCsv::text($case->candidate_name),
                     $case->case_number,
                     $case->created_at?->format('d/m/Y') ?? '—',
                     $case->case_start_date?->format('d/m/Y') ?? '—',
                     $case->report_closed_date?->format('d/m/Y') ?? '—',
                     $case->status,
                     $this->calcTat($case),
-                ]);
+                ], escape: '');
             }
 
             fclose($out);

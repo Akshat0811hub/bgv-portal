@@ -80,6 +80,10 @@
         </a>
 
         <p class="section-label px-3 pt-4">Reports</p>
+        <a href="{{ route('admin.billing.index') }}" class="{{ request()->routeIs('admin.billing.*') ? 'nav-item-active' : 'nav-item-inactive' }}">
+            <span class="w-5 text-center font-semibold" aria-hidden="true">₹</span>
+            Monthly Billing
+        </a>
         <a href="{{ route('admin.reports.mis') }}"
            class="{{ request()->routeIs('admin.reports.*') ? 'nav-item-active' : 'nav-item-inactive' }}">
             <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
@@ -96,7 +100,7 @@
         <a href="{{ route('client.cases.index') }}"
            class="{{ request()->routeIs('client.cases.index', 'client.cases.show') ? 'nav-item-active' : 'nav-item-inactive' }}">
             <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
-            Organization Cases
+            Candidates
         </a>
         <a href="{{ route('client.cases.create') }}"
            class="{{ request()->routeIs('client.cases.create') ? 'nav-item-active' : 'nav-item-inactive' }}">
@@ -105,18 +109,30 @@
         </a>
 
         <p class="section-label px-3 pt-4">Reports</p>
+        @if(auth()->user()->managesCompany())
+            <a href="{{ route('client.billing.index') }}" class="{{ request()->routeIs('client.billing.*') ? 'nav-item-active' : 'nav-item-inactive' }}">
+                <span class="w-5 text-center font-semibold" aria-hidden="true">₹</span>
+                Monthly Billing
+            </a>
+        @endif
         <a href="{{ route('client.reports.mis') }}"
            class="{{ request()->routeIs('client.reports.*') ? 'nav-item-active' : 'nav-item-inactive' }}">
             <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
             MIS Report
         </a>
 
+        @if(auth()->user()->managesCompany())
         <p class="section-label px-3 pt-4">Account</p>
+        <a href="{{ route('client.hrms.settings') }}" class="{{ request()->routeIs('client.hrms.*') ? 'nav-item-active' : 'nav-item-inactive' }}">
+            <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M8 12h8m-4-5V4m-5 3h10v5a5 5 0 01-5 5 5 5 0 01-5-5V7Zm5 10v3m-2-13V4m4 3V4"/></svg>
+            HRMS Integration
+        </a>
         <a href="{{ route('client.profile.edit') }}"
            class="{{ request()->routeIs('client.profile.*') ? 'nav-item-active' : 'nav-item-inactive' }}">
             <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
             Company Profile
         </a>
+        @endif
         @endif
     </nav>
 

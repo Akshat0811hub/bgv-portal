@@ -1,9 +1,9 @@
-<x-layouts.app title="Organization Cases">
+<x-layouts.app title="Candidates">
 
 <div class="page-header">
     <div>
-        <h1 class="page-title">Organization Cases</h1>
-        <p class="page-subtitle">Track and manage all background verification cases for your organization</p>
+        <h1 class="page-title">Candidates</h1>
+        <p class="page-subtitle">Track verification progress and open a case to review each check.</p>
     </div>
     <a href="{{ route('client.cases.create') }}" class="btn-primary">
         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
@@ -46,10 +46,6 @@
             </thead>
             <tbody>
                 @forelse($cases as $case)
-                @php
-                    $totalChecks = $case->checks->count();
-                    $doneChecks  = $case->checks->whereIn('status', ['Clear','Completed','Failed','Discrepancy Found','Amber'])->count();
-                @endphp
                 <tr>
                     <td><a href="{{ route('client.cases.show', $case) }}" class="font-mono text-xs font-bold text-[#0f2044] hover:text-[#0d9488] transition-colors">{{ $case->case_number }}</a></td>
                     <td>
@@ -57,10 +53,7 @@
                         <div class="text-xs text-[#64748b]">{{ $case->candidate_email }}</div>
                     </td>
                     <td>
-                        <div class="flex items-center gap-1.5">
-                            <span class="text-xs font-semibold text-[#0f2044]">{{ $doneChecks }}/{{ $totalChecks }}</span>
-                            <span class="text-xs text-[#94a3b8]">verified</span>
-                        </div>
+                        <x-dashboard-check-progress :total="$case->checks_count" :completed="$case->completed_checks_count" />
                     </td>
                     <td><x-status-badge :status="$case->status" /></td>
                     <td class="text-xs text-[#64748b]">{{ $case->createdBy->name ?? '—' }}</td>
@@ -70,7 +63,7 @@
                             @if(str_starts_with($case->status, 'Completed'))
                                 <a href="{{ route('client.cases.report', $case) }}" class="btn-outline btn-sm" title="Download PDF Report">PDF</a>
                             @endif
-                            <a href="{{ route('client.cases.show', $case) }}" class="btn-primary btn-sm">View</a>
+                            <a href="{{ route('client.cases.show', $case) }}" class="btn-primary btn-sm whitespace-nowrap">View details</a>
                             <form method="POST" action="{{ route('client.cases.destroy', $case) }}"
                                   onsubmit="return confirm('Are you sure you want to permanently delete case {{ $case->case_number }} ({{ addslashes($case->candidate_name) }})? All checks and uploaded documents will be removed.');">
                                 @csrf @method('DELETE')

@@ -3,10 +3,13 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
 class Cases extends Model
 {
+    public const COMPLETED_CHECK_STATUSES = ['Clear', 'Completed', 'Failed', 'Discrepancy Found', 'Amber'];
+
     protected $table = 'cases';
 
     protected $fillable = [
@@ -24,6 +27,24 @@ class Cases extends Model
     public function clientOrganization()
     {
         return $this->belongsTo(ClientOrganization::class);
+    }
+
+    public function scopeForClient(Builder $query, User $user): Builder
+    {
+        if ($user->role === 'organization' && $user->client_organization_id !== null) {
+            return $query->where('client_organization_id', $user->client_organization_id);
+        }
+
+        return $query->where('created_by', $user->id)
+            ->where('client_organization_id', $user->client_organization_id);
+    }
+
+    public function scopeWithCheckProgress(Builder $query): Builder
+    {
+        return $query->withCount([
+            'checks',
+            'checks as completed_checks_count' => fn ($checks) => $checks->whereIn('status', self::COMPLETED_CHECK_STATUSES),
+        ]);
     }
 
     public function createdBy()
@@ -96,17 +117,17 @@ class Cases extends Model
             $recipients = collect();
             if ($this->client_organization_id) {
                 $orgEmails = User::where('client_organization_id', $this->client_organization_id)
-                    ->where('role', '!=', 'admin')
+                    ->where('role', 'organization')
                     ->where('is_verified', true)
                     ->pluck('email');
                 $recipients = $recipients->merge($orgEmails);
             }
 
-            if ($this->createdBy && ! $this->createdBy->isAdmin() && $this->createdBy->email) {
+            if ($this->createdBy?->isClient() && $this->createdBy->canAccessCase($this)) {
                 $recipients->push($this->createdBy->email);
             }
 
-            if ($recipients->isEmpty() && $this->createdBy?->email) {
+            if ($recipients->isEmpty() && $this->createdBy?->isAdmin() && $this->createdBy->is_verified) {
                 $recipients->push($this->createdBy->email);
             }
 

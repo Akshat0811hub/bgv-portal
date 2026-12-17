@@ -104,6 +104,8 @@ class UserController extends Controller
 
         // Preserve any cases created by this user under their organization before deleting
         $fallbackUser = User::where('client_organization_id', $user->client_organization_id)
+            ->where('role', 'organization')
+            ->whereNotNull('client_organization_id')
             ->where('id', '!=', $user->id)
             ->first() ?? auth()->user();
 

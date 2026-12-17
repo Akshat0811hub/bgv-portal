@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Client;
 
 use App\Http\Controllers\Controller;
 use App\Models\Cases;
+use App\Support\MisCsv;
 use Illuminate\Http\Request;
 
 class ReportController extends Controller
@@ -11,15 +12,13 @@ class ReportController extends Controller
     public function mis(Request $request)
     {
         $perPage = in_array((int) $request->input('per_page'), [5, 10, 25, 50]) ? (int) $request->input('per_page') : 10;
-        $orgId   = auth()->user()->client_organization_id;
-
-        $baseQuery = Cases::where('client_organization_id', $orgId);
+        $baseQuery = Cases::forClient($request->user());
 
         if ($request->boolean('export')) {
             return $this->exportCsv((clone $baseQuery)->orderByDesc('created_at')->get());
         }
 
-        // Calculate summary counters across the entire organization dataset, not just the current page
+        // Summary and export use the same case scope as this account's dashboard.
         $allForStats = (clone $baseQuery)->get(['status', 'case_start_date', 'report_closed_date']);
         $withTat     = $allForStats->filter(fn($c) => $c->case_start_date && $c->report_closed_date);
 
@@ -52,14 +51,14 @@ class ReportController extends Controller
 
             foreach ($cases as $case) {
                 fputcsv($out, [
-                    $case->candidate_name,
+                    MisCsv::text($case->candidate_name),
                     $case->case_number,
                     $case->created_at?->format('d/m/Y') ?? '—',
                     $case->case_start_date?->format('d/m/Y') ?? '—',
                     $case->report_closed_date?->format('d/m/Y') ?? '—',
                     $case->status,
                     $this->calcTat($case),
-                ]);
+                ], escape: '');
             }
 
             fclose($out);

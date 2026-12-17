@@ -13,6 +13,7 @@ class DashboardController extends Controller
     {
         $counts = Cases::selectRaw('status, COUNT(*) as c')->groupBy('status')->pluck('c', 'status');
 
+        $totalAll = $counts->sum();
         $stats = [
             'pending'       => (int) ($counts['Pending'] ?? 0),
             'in_progress'   => (int) ($counts['In Progress'] ?? 0),
@@ -24,9 +25,9 @@ class DashboardController extends Controller
         ];
 
         // Filterable case list (search / status / organization).
-        $query = Cases::with('clientOrganization', 'createdBy')
-            ->withCount('checks')
-            ->latest();
+        $query = Cases::with('clientOrganization')
+            ->withCheckProgress()
+            ->latest()->orderByDesc('id');
 
         if ($request->filled('search')) {
             $s = $request->search;
@@ -38,15 +39,24 @@ class DashboardController extends Controller
             );
         }
         if ($request->filled('status')) {
-            $query->where('status', $request->status);
+            $statuses = $request->status === 'Completed - Discrepancy Found'
+                ? ['Discrepancy Found', 'Completed - Discrepancy Found']
+                : [$request->status];
+            $query->whereIn('status', $statuses);
         }
         if ($request->filled('org')) {
             $query->where('client_organization_id', $request->org);
         }
 
         $cases = $query->paginate(10)->withQueryString();
-        $organizations = ClientOrganization::orderBy('name')->get();
+        $organizations = ClientOrganization::orderBy('name')->get(['id', 'name']);
+        $companyProgress = ClientOrganization::orderBy('name')->withCount([
+            'cases',
+            'cases as completed_cases_count' => fn ($query) => $query->where('status', 'like', 'Completed%'),
+            'caseChecks',
+            'caseChecks as completed_checks_count' => fn ($query) => $query->whereIn('case_checks.status', Cases::COMPLETED_CHECK_STATUSES),
+        ])->paginate(8, ['id', 'name'], 'company_page')->withQueryString();
 
-        return view('admin.dashboard', compact('stats', 'cases', 'organizations'));
+        return view('admin.dashboard', compact('stats', 'totalAll', 'cases', 'organizations', 'companyProgress'));
     }
 }

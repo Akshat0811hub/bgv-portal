@@ -10,10 +10,7 @@ class DocumentController extends Controller
     public function view(Document $document)
     {
         $user = auth()->user();
-        // Admin sees all; clients see only their organization's case documents
-        if (! $user->isAdmin() && $document->case->client_organization_id !== $user->client_organization_id) {
-            abort(403);
-        }
+        abort_unless($user->canAccessCase($document->case), 403);
 
         // Strip any characters that could break the Content-Disposition header
         $safeName = preg_replace('/[\x00-\x1F\x7F"\\\\]/', '_', $document->original_name);
@@ -48,9 +45,9 @@ class DocumentController extends Controller
     public function destroy(Document $document)
     {
         $user = auth()->user();
+        abort_unless($user->canAccessCase($document->case), 403);
         // Admin can delete any document; client can only delete documents they uploaded while the case is not completed
         $canClientDelete = $user->isClient()
-            && $document->case->client_organization_id === $user->client_organization_id
             && $document->uploaded_by_role === 'client'
             && ! $document->case->isCompletedStatus();
 

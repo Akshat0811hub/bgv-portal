@@ -3,33 +3,27 @@
 namespace App\Http\Controllers\Client;
 
 use App\Http\Controllers\Controller;
+use App\Models\CaseCheck;
 use App\Models\Cases;
 use Illuminate\Http\Request;
 
 class DashboardController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
-        $user = auth()->user();
-        $orgId = $user->client_organization_id;
-
-        $cases = Cases::with('checks')
-            ->where('client_organization_id', $orgId)
-            ->latest()
-            ->limit(6)
-            ->get();
-
-        $counts = Cases::where('client_organization_id', $orgId)
-            ->selectRaw('status, COUNT(*) as c')
-            ->groupBy('status')
-            ->pluck('c', 'status');
-
+        $scope = Cases::forClient($request->user());
+        $checkCounts = CaseCheck::whereIn('case_id', (clone $scope)->select('id'))
+            ->groupBy('status')->selectRaw('status, COUNT(*) AS total')->pluck('total', 'status');
+        $completedChecks = $checkCounts->only(Cases::COMPLETED_CHECK_STATUSES)->sum();
+        $caseCounts = (clone $scope)->groupBy('status')->selectRaw('status, COUNT(*) AS total')->pluck('total', 'status');
         $stats = [
-            'total'       => (int) $counts->sum(),
-            'pending'     => (int) ($counts['Pending'] ?? 0),
-            'in_progress' => (int) (($counts['In Progress'] ?? 0) + ($counts['Insufficiency'] ?? 0) + ($counts['Amber'] ?? 0) + ($counts['On Hold'] ?? 0)),
-            'completed'   => (int) (($counts['Completed - Green (Clear)'] ?? 0) + ($counts['Completed - Discrepancy Found'] ?? 0)),
+            'candidates' => $caseCounts->sum(),
+            'completedCases' => $caseCounts->filter(fn ($count, $status) => str_starts_with($status, 'Completed'))->sum(),
+            'completedChecks' => $completedChecks,
+            'remainingChecks' => $checkCounts->sum() - $completedChecks,
+            'insufficient' => $caseCounts->get('Insufficiency', 0),
         ];
+        $cases = $scope->withCheckProgress()->latest()->orderByDesc('id')->limit(8)->get();
 
         return view('client.dashboard', compact('cases', 'stats'));
     }

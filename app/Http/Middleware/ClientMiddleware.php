@@ -15,7 +15,7 @@ class ClientMiddleware
      */
     public function handle(Request $request, Closure $next): Response
     {
-        if (!auth()->check() || !auth()->user()->isClient()) {
+        if (! $request->user()?->isClient() || ! $request->user()->is_verified) {
             abort(403, 'Access denied.');
         }
         return $next($request);

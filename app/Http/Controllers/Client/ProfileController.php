@@ -9,6 +9,7 @@ class ProfileController extends Controller
 {
     public function edit()
     {
+        abort_unless(auth()->user()->managesCompany(), 403);
         $organization = auth()->user()->clientOrganization;
         abort_if(! $organization, 404, 'No organization associated with your account.');
 
@@ -17,6 +18,7 @@ class ProfileController extends Controller
 
     public function update(Request $request)
     {
+        abort_unless($request->user()->managesCompany(), 403);
         $organization = auth()->user()->clientOrganization;
         abort_if(! $organization, 404);
 

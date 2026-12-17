@@ -317,3 +317,83 @@
         .field-editor-check-name { padding: 11px; }
     }
 }
+.dashboard-hero {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.25rem;
+    padding: clamp(1.25rem, 3vw, 2rem);
+    margin-bottom: 1.4rem;
+    border-radius: 1rem;
+    background: linear-gradient(110deg, #0f2044 15%, #153558 62%, #0f615c);
+    color: #e2e8f0;
+}
+
+.dashboard-hero h1 { color: white; font-size: clamp(1.45rem, 3vw, 2.15rem); font-weight: 750; line-height: 1.16; letter-spacing: -.035em; }
+.dashboard-hero p { margin-top: .55rem; font-size: .875rem; }
+.dashboard-hero .dashboard-company { margin: 0 0 .45rem; color: #99f6e4; font-weight: 650; }
+.dashboard-hero .btn-primary { background: #ccfbf1; color: #134e4a; border-color: #ccfbf1; }
+.dashboard-hero .btn-primary:hover { background: white; }
+.dashboard-hero input { color: #0f2044; }
+.dashboard-hero form > input { width: auto; max-width: 100%; }
+
+.dashboard-metrics {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .875rem;
+    margin-bottom: 1.4rem;
+}
+
+.dashboard-metric { padding: 1.15rem; display: grid; gap: .45rem; min-width: 0; }
+.dashboard-metric span { color: #475569; font-size: .82rem; font-weight: 600; }
+.dashboard-metric strong { color: #0f2044; font-size: clamp(1.15rem, 2.7vw, 1.9rem); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.dashboard-metric[data-tone="teal"] strong { color: #0f766e; }
+.dashboard-metric[data-tone="blue"] strong { color: #1e40af; }
+.dashboard-metric[data-tone="amber"] strong { color: #92400e; }
+.metric-icon { width: 1.9rem; height: 1.9rem; padding: .36rem; border-radius: .58rem; flex-shrink: 0; color: #475569; background: #f1f5f9; }
+[data-tone="teal"] .metric-icon { color: #0f766e; background: #ccfbf1; }
+[data-tone="blue"] .metric-icon { color: #1d4ed8; background: #dbeafe; }
+[data-tone="amber"] .metric-icon { color: #92400e; background: #fef3c7; }
+
+.dashboard-check-progress { min-width: 10.5rem; max-width: 19rem; }
+.dashboard-check-progress progress { display: block; width: 100%; height: .4rem; border: 0; border-radius: 1rem; background: #e2e8f0; overflow: hidden; }
+.dashboard-check-progress progress::-webkit-progress-bar { background: #e2e8f0; }
+.dashboard-check-progress progress::-webkit-progress-value { background: #0f766e; border-radius: 1rem; }
+.dashboard-check-progress progress::-moz-progress-bar { background: #0f766e; border-radius: 1rem; }
+.dashboard-check-progress div { display: flex; flex-wrap: wrap; gap: .25rem .7rem; margin-top: .35rem; font-size: .74rem; color: #475569; }
+.dashboard-check-progress strong { color: #0f2044; }
+
+@media (min-width: 760px) {
+    .dashboard-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .dashboard-metrics-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (max-width: 639px) {
+    .dashboard-metric { padding: .9rem; }
+    .dashboard-metrics-three { grid-template-columns: minmax(0, 1fr); }
+    .dashboard-metrics-three .dashboard-metric { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+    .dashboard-hero { gap: 1rem; }
+    .dashboard-hero .btn-outline, .dashboard-hero .btn-primary { padding-inline: .7rem; }
+    :is(.company-progress-table, .recent-candidate-table, .billing-table) thead { display: none; }
+    :is(.company-progress-table, .recent-candidate-table, .billing-table) tbody { display: block; }
+    :is(.company-progress-table, .recent-candidate-table, .billing-table) tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        gap: .65rem;
+        padding: 1rem;
+    }
+    :is(.company-progress-table, .recent-candidate-table, .billing-table) tbody td {
+        padding: 0; min-width: 0; overflow-wrap: anywhere;
+    }
+    :is(.company-progress-table, .recent-candidate-table, .billing-table) td[colspan] { grid-column: 1 / -1; }
+    .company-progress-table td:first-child, .recent-candidate-table td:first-child { grid-column: 1 / -1; }
+    .company-progress-table td:nth-child(2), .company-progress-table td:nth-child(3) { font-size: .75rem; }
+    .recent-candidate-table td:nth-child(2) { grid-column: 1 / -1; }
+    .recent-candidate-table .dashboard-check-progress { max-width: none; }
+    .company-progress-table .dashboard-check-progress { min-width: 0; }
+    .billing-table td { grid-column: 1 / -1; }
+    .billing-table td[data-label] { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+    .billing-table td[data-label]::before { content: attr(data-label); color: #64748b; font-size: .8rem; }
+}

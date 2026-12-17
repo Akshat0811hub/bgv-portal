@@ -15,7 +15,7 @@ class AdminMiddleware
      */
     public function handle(Request $request, Closure $next): Response
     {
-        if (!auth()->check() || !auth()->user()->isAdmin()) {
+        if (! $request->user()?->isAdmin() || ! $request->user()->is_verified) {
             abort(403, 'Access denied.');
         }
         return $next($request);

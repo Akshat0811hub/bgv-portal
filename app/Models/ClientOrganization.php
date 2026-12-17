@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class ClientOrganization extends Model
 {
+    protected $hidden = ['hrms_token_hash'];
+
     protected $fillable = [
         'name', 'gstin', 'contact_person', 'contact_email', 'contact_phone', 'address', 'is_active',
     ];
@@ -20,5 +22,10 @@ class ClientOrganization extends Model
     public function cases()
     {
         return $this->hasMany(Cases::class);
+    }
+
+    public function caseChecks()
+    {
+        return $this->hasManyThrough(CaseCheck::class, Cases::class, 'client_organization_id', 'case_id');
     }
 }

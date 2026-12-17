@@ -56,10 +56,6 @@
             </thead>
             <tbody>
                 @forelse($cases as $case)
-                @php
-                    $totalChecks = $case->checks->count();
-                    $doneChecks  = $case->checks->whereIn('status', ['Clear','Completed','Failed','Discrepancy Found','Amber'])->count();
-                @endphp
                 <tr>
                     <td><a href="{{ route('admin.cases.show', $case) }}" class="font-mono text-xs font-bold text-[#0f2044] hover:text-[#0d9488] transition-colors">{{ $case->case_number }}</a></td>
                     <td>
@@ -68,10 +64,7 @@
                     </td>
                     <td class="text-sm text-[#475569] font-medium">{{ $case->clientOrganization->name ?? '—' }}</td>
                     <td>
-                        <div class="flex items-center gap-2">
-                            <span class="text-xs font-semibold text-[#0f2044]">{{ $doneChecks }}/{{ $totalChecks }}</span>
-                            <span class="text-xs text-[#94a3b8]">verified</span>
-                        </div>
+                        <x-dashboard-check-progress :total="$case->checks_count" :completed="$case->completed_checks_count" />
                     </td>
                     <td><x-status-badge :status="$case->status" /></td>
                     <td class="text-sm text-[#64748b] whitespace-nowrap">{{ $case->created_at->format('d M Y') }}</td>

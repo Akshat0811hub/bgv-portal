@@ -20,9 +20,9 @@ class CaseController extends Controller
     public function index(Request $request)
     {
         $user = auth()->user();
-        $query = Cases::with('checks', 'createdBy')
-            ->where('client_organization_id', $user->client_organization_id)
-            ->latest();
+        $query = Cases::with('createdBy')->withCheckProgress()
+            ->forClient($user)
+            ->latest()->orderByDesc('id');
 
         if ($request->filled('status')) {
             $query->where('status', $request->status);
@@ -105,7 +105,7 @@ class CaseController extends Controller
 
     public function show(Cases $case)
     {
-        if ($case->client_organization_id !== auth()->user()->client_organization_id) {
+        if (! auth()->user()->canAccessCase($case)) {
             abort(403);
         }
         $case->load('checks.documents', 'documents', 'uploadToken', 'createdBy');
@@ -118,7 +118,7 @@ class CaseController extends Controller
 
     public function report(Cases $case)
     {
-        if ($case->client_organization_id !== auth()->user()->client_organization_id) {
+        if (! auth()->user()->canAccessCase($case)) {
             abort(403);
         }
 
@@ -127,7 +127,7 @@ class CaseController extends Controller
 
     public function updateCheckSchema(Request $request, Cases $case, \App\Models\CaseCheck $check)
     {
-        abort_unless($case->client_organization_id === auth()->user()->client_organization_id, 403);
+        abort_unless(auth()->user()->canAccessCase($case), 403);
         abort_if($check->case_id !== $case->id, 404);
         app(\App\Services\CheckSchemaEditor::class)->update($check, $request);
 
@@ -138,7 +138,7 @@ class CaseController extends Controller
 
     public function updateCheckDetails(Request $request, Cases $case, \App\Models\CaseCheck $check)
     {
-        abort_unless($case->client_organization_id === auth()->user()->client_organization_id, 403);
+        abort_unless(auth()->user()->canAccessCase($case), 403);
         abort_if($check->case_id !== $case->id, 404);
         abort_if($case->isCompletedStatus(), 403, 'Stated details cannot be changed after the report is finalized.');
         $request->validate([
@@ -162,7 +162,7 @@ class CaseController extends Controller
 
     public function updateCandidate(Request $request, Cases $case)
     {
-        if ($case->client_organization_id !== auth()->user()->client_organization_id) {
+        if (! auth()->user()->canAccessCase($case)) {
             abort(403);
         }
 
@@ -181,7 +181,7 @@ class CaseController extends Controller
 
     public function destroy(Cases $case)
     {
-        if ($case->client_organization_id !== auth()->user()->client_organization_id) {
+        if (! auth()->user()->canAccessCase($case)) {
             abort(403);
         }
 
@@ -208,7 +208,7 @@ class CaseController extends Controller
 
     public function resendLink(Cases $case)
     {
-        if ($case->client_organization_id !== auth()->user()->client_organization_id) {
+        if (! auth()->user()->canAccessCase($case)) {
             abort(403);
         }
 
@@ -250,7 +250,7 @@ class CaseController extends Controller
 
     public function uploadCheckDocuments(Request $request, Cases $case, \App\Models\CaseCheck $check)
     {
-        if ($case->client_organization_id !== auth()->user()->client_organization_id) {
+        if (! auth()->user()->canAccessCase($case)) {
             abort(403);
         }
         abort_if($check->case_id !== $case->id, 404);

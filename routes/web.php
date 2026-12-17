@@ -8,6 +8,8 @@ use App\Http\Controllers\Admin\SettingController as AdminSetting;
 use App\Http\Controllers\Admin\UserController as AdminUser;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\PasswordController;
+use App\Http\Controllers\BillingController;
+use App\Http\Controllers\HrmsController;
 use App\Http\Controllers\Candidate\UploadController;
 use App\Http\Controllers\Client\CaseController as ClientCase;
 use App\Http\Controllers\Client\DashboardController as ClientDashboard;
@@ -47,6 +49,9 @@ Route::middleware('auth')->group(function () {
 // ── Admin routes ──────────────────────────────────────────────────────────────
 Route::middleware(['auth', AdminMiddleware::class])->prefix('admin')->name('admin.')->group(function () {
     Route::get('/dashboard', [AdminDashboard::class, 'index'])->name('dashboard');
+    Route::get('/billing', [BillingController::class, 'index'])->name('billing.index');
+    Route::post('/billing/invoices', [BillingController::class, 'invoice'])->name('billing.invoice');
+    Route::post('/billing/invoices/{invoice}/payments', [BillingController::class, 'payment'])->name('billing.payment');
 
     // Case management
     Route::get('/cases', [AdminCase::class, 'index'])->name('cases.index');
@@ -89,6 +94,12 @@ Route::middleware(['auth', AdminMiddleware::class])->prefix('admin')->name('admi
 // ── Client routes ─────────────────────────────────────────────────────────────
 Route::middleware(['auth', ClientMiddleware::class])->prefix('client')->name('client.')->group(function () {
     Route::get('/dashboard', [ClientDashboard::class, 'index'])->name('dashboard');
+    Route::get('/billing', [BillingController::class, 'index'])->name('billing.index');
+    Route::get('/integrations/hrms', [HrmsController::class, 'settings'])->name('hrms.settings');
+    Route::post('/integrations/hrms/preview', [HrmsController::class, 'preview'])->name('hrms.preview');
+    Route::post('/integrations/hrms/selected', [HrmsController::class, 'selected'])->name('hrms.selected');
+    Route::post('/integrations/hrms/key', [HrmsController::class, 'rotate'])->name('hrms.rotate');
+    Route::delete('/integrations/hrms/key', [HrmsController::class, 'revoke'])->name('hrms.revoke');
 
     Route::get('/cases', [ClientCase::class, 'index'])->name('cases.index');
     Route::get('/cases/create', [ClientCase::class, 'create'])->name('cases.create');

@@ -38,7 +38,7 @@
                     </td>
                     <td class="text-[#64748b] text-sm">{{ $user->email }}</td>
                     <td class="text-sm">{{ $user->clientOrganization->name ?? '—' }}</td>
-                    <td><span class="badge bg-slate-100 text-slate-700">{{ ucfirst($user->role) }}</span></td>
+                    <td><span class="badge bg-slate-100 text-slate-700">{{ $user->role === 'organization' ? 'Company admin' : 'Individual' }}</span></td>
                     <td>
                         @if($user->is_verified)
                         <span class="badge-clear">Active</span>

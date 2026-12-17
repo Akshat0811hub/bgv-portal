@@ -22,7 +22,7 @@ class CaseController extends Controller
 
     public function index(Request $request)
     {
-        $query = Cases::with('clientOrganization', 'createdBy', 'checks')->latest();
+        $query = Cases::with('clientOrganization')->withCheckProgress()->latest()->orderByDesc('id');
 
         if ($request->filled('status')) {
             $query->where('status', $request->status);

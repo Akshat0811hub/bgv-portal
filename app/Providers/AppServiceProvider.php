@@ -71,5 +71,7 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('candidate-upload', function (Request $request) {
             return Limit::perMinute(10)->by($request->ip());
         });
+
+        RateLimiter::for('hrms-import', fn (Request $request) => Limit::perMinute(30)->by($request->ip()));
     }
 }

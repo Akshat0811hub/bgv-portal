@@ -18,7 +18,7 @@ class ReportDownloadController extends Controller
 
         $case = Cases::findOrFail($record->case_id);
         $user = auth()->user();
-        abort_unless($user->isAdmin() || ($user->isClient() && (int) $case->client_organization_id === (int) $user->client_organization_id), 403);
+        abort_unless($user->canAccessCase($case), 403);
         abort_if($part < 0 || $part >= $record->parts, 404);
 
         $encoded = DB::table('report_download_parts')->where('report_download_id', $download)

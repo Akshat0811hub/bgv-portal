@@ -1,7 +1,7 @@
 @props(['case'])
 @php
     $total = $case->checks->count();
-    $complete = $case->checks->whereIn('status', ['Clear', 'Completed', 'Failed', 'Discrepancy Found', 'Amber'])->count();
+    $complete = $case->checks->whereIn('status', \App\Models\Cases::COMPLETED_CHECK_STATUSES)->count();
     $percent = $total ? (int) round($complete / $total * 100) : 0;
     $fileCount = $case->checks->sum(fn ($check) => $check->documents->count());
 @endphp

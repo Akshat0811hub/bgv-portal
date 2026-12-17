@@ -52,8 +52,8 @@
                     <div>
                         <label class="form-label">Account Type</label>
                         <select name="role" class="form-select" required>
-                            <option value="organization" @selected(old('role') === 'organization')>Organization</option>
-                            <option value="individual" @selected(old('role') === 'individual')>Individual</option>
+                            <option value="organization" @selected(old('role') === 'organization')>Company admin · All company cases, billing and HRMS</option>
+                            <option value="individual" @selected(old('role') === 'individual')>Individual · Own cases only</option>
                         </select>
                     </div>
                 </div>
@@ -70,7 +70,7 @@
                         @endforeach
                     </datalist>
                     @endif
-                    <p class="form-hint">Pick an existing organization from the dropdown list to share cases across HR users, or type a new name to create a new organization.</p>
+                    <p class="form-hint">Choose the company carefully. A company admin can see all of its cases and invoices. Type a new name to create a separate company.</p>
                     @error('client_org_name') <p class="form-error">{{ $message }}</p> @enderror
                 </div>
 
