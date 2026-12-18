@@ -25,6 +25,9 @@ class BillingController extends Controller
 
     public function index(Request $request)
     {
+        // Temporarily disabled per user request — remove abort(500) to re-enable Monthly Billing
+        abort(500);
+
         $admin = $request->user()->isAdmin();
         abort_unless($admin || $request->user()->managesCompany(), 403);
         $this->ensureBillingTables();
@@ -61,6 +64,8 @@ class BillingController extends Controller
 
     public function invoice(Request $request)
     {
+        abort(500);
+
         $this->ensureBillingTables();
         $data = $request->validate([
             'company' => 'required|integer|exists:client_organizations,id',
@@ -83,6 +88,8 @@ class BillingController extends Controller
 
     public function payment(Request $request, MonthlyInvoice $invoice)
     {
+        abort(500);
+
         $data = $request->validate([
             'amount' => self::AMOUNT_RULES,
             'received_on' => 'required|date_format:Y-m-d|before_or_equal:today',
