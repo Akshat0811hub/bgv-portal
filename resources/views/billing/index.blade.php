@@ -1,8 +1,8 @@
 <x-layouts.app title="Monthly Billing">
     @php
-        $rupees = fn ($paise) => '₹'.number_format($paise / 100, 2);
-        $billed = $invoices->sum('amount_paise');
-        $outstanding = $billed - $invoices->sum('paid_paise');
+        $rupees = fn ($paise) => '₹'.number_format(((int) $paise) / 100, 2);
+        $billed = (int) $invoices->sum('amount_paise');
+        $outstanding = $billed - (int) $invoices->sum('paid_paise');
     @endphp
     <section class="dashboard-hero">
         <div>
@@ -62,12 +62,13 @@
                     @forelse($companies as $company)
                         @php
                             $invoice = $invoices->get($company->id);
-                            $balance = $invoice ? $invoice->amount_paise - $invoice->paid_paise : 0;
+                            $paid = $invoice ? (int) ($invoice->paid_paise ?? 0) : 0;
+                            $balance = $invoice ? (int) $invoice->amount_paise - $paid : 0;
                         @endphp
                         <tr>
                             <td class="font-semibold">{{ $company->name }}</td>
                             <td data-label="Invoice">{{ $invoice ? $rupees($invoice->amount_paise) : 'No invoice yet' }}</td>
-                            <td data-label="Paid on invoice">{{ $invoice ? $rupees($invoice->paid_paise) : '—' }}</td>
+                            <td data-label="Paid on invoice">{{ $invoice ? $rupees($paid) : '—' }}</td>
                             <td data-label="Balance due" class="font-semibold">{{ $invoice ? $rupees($balance) : '—' }}</td>
                             <td data-label="Received this month">{{ $rupees($receipts->get($company->id, 0)) }}</td>
                             @if($admin)

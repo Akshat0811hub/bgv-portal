@@ -7,17 +7,27 @@ use App\Models\MonthlyInvoice;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 
 class BillingController extends Controller
 {
     private const AMOUNT_RULES = ['required', 'regex:/^\d{1,9}(?:\.\d{1,2})?$/', 'numeric', 'min:0.01'];
 
+    private function ensureBillingTables(): void
+    {
+        if (! Schema::hasTable('monthly_invoices') || ! Schema::hasTable('invoice_payments')) {
+            Artisan::call('migrate', ['--force' => true]);
+        }
+    }
+
     public function index(Request $request)
     {
         $admin = $request->user()->isAdmin();
         abort_unless($admin || $request->user()->managesCompany(), 403);
+        $this->ensureBillingTables();
         $data = $request->validate(['month' => 'sometimes|required|date_format:Y-m']);
         $month = $data['month'] ?? now()->format('Y-m');
         $start = Carbon::createFromFormat('!Y-m', $month);
@@ -33,15 +43,17 @@ class BillingController extends Controller
 
         $paymentQuery = DB::table('invoice_payments')
             ->join('monthly_invoices', 'invoice_payments.monthly_invoice_id', '=', 'monthly_invoices.id')
-            ->whereIn('client_organization_id', $companies->modelKeys())
-            ->where('received_on', '>=', $startDate)->where('received_on', '<', $nextDate);
+            ->whereIn('monthly_invoices.client_organization_id', $companies->modelKeys())
+            ->where('invoice_payments.received_on', '>=', $startDate)
+            ->where('invoice_payments.received_on', '<', $nextDate);
         $receipts = (clone $paymentQuery)
-            ->groupBy('client_organization_id')->selectRaw('client_organization_id, SUM(invoice_payments.amount_paise) AS received')
+            ->groupBy('monthly_invoices.client_organization_id')
+            ->selectRaw('monthly_invoices.client_organization_id, SUM(invoice_payments.amount_paise) AS received')
             ->pluck('received', 'client_organization_id');
 
         $payments = $paymentQuery->join('client_organizations', 'client_organizations.id', '=', 'monthly_invoices.client_organization_id')
-            ->orderByDesc('received_on')->orderByDesc('invoice_payments.id')
-            ->paginate(15, ['client_organizations.name', 'billing_month', 'received_on', 'invoice_payments.amount_paise'])
+            ->orderByDesc('invoice_payments.received_on')->orderByDesc('invoice_payments.id')
+            ->paginate(15, ['client_organizations.name', 'monthly_invoices.billing_month', 'invoice_payments.received_on', 'invoice_payments.amount_paise'])
             ->withQueryString();
 
         return view('billing.index', compact('admin', 'month', 'start', 'companies', 'invoices', 'receipts', 'payments'));
@@ -49,6 +61,7 @@ class BillingController extends Controller
 
     public function invoice(Request $request)
     {
+        $this->ensureBillingTables();
         $data = $request->validate([
             'company' => 'required|integer|exists:client_organizations,id',
             'month' => 'required|date_format:Y-m',
