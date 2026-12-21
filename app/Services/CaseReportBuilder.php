@@ -28,13 +28,20 @@ class CaseReportBuilder
         }
         $merged = new CaseReportPdf($case->case_number);
         $this->appendPdf($merged, $this->renderPdf('reports.case', compact('case', 'documents')));
+        $clientName = $case->clientOrganization->name ?? 'Client Organization';
         foreach ($case->checks as $index => $check) {
             $schema = $check->effectiveSchema($schemas[$check->check_type] ?? []);
             $number = $index + 1;
             $documentResults = $check->documents->mapWithKeys(fn ($document) => [$document->id => $this->prepareDocument($document)]);
             $this->appendPdf($merged, $this->renderPdf('reports.check', compact('case', 'check', 'schema', 'number', 'documentResults')));
             foreach ($check->documents as $document) {
-                $this->appendDocument($merged, $document, $documentResults[$document->id], $check->display_name);
+                $this->appendDocument($merged, $document, $documentResults[$document->id], [
+                    'check'        => $check->display_name,
+                    'check_number' => $number,
+                    'status'       => $check->status,
+                    'candidate'    => $case->candidate_name,
+                    'client'       => $clientName,
+                ]);
             }
         }
         $checkIds = $case->checks->pluck('id')->all();
@@ -45,9 +52,18 @@ class CaseReportBuilder
                 'case' => $case, 'documents' => $generalDocuments, 'documentResults' => $documentResults,
             ]));
             foreach ($generalDocuments as $document) {
-                $this->appendDocument($merged, $document, $documentResults[$document->id], 'General case documents');
+                $this->appendDocument($merged, $document, $documentResults[$document->id], [
+                    'check'        => 'General case documents',
+                    'check_number' => null,
+                    'status'       => $case->status === 'Completed - Green (Clear)' ? 'Clear' : 'In Progress',
+                    'candidate'    => $case->candidate_name,
+                    'client'       => $clientName,
+                ]);
             }
         }
+
+        // Final Page: Disclaimer, Limitations of Research & Quality Assurance Sign-Off
+        $this->appendPdf($merged, $this->renderPdf('reports.disclaimer', compact('case')));
 
         return $merged->Output('S');
     }
@@ -60,6 +76,7 @@ class CaseReportBuilder
             $originalAvailable = true;
             $mime = (new \finfo(FILEINFO_MIME_TYPE))->buffer($bytes);
             $extension = strtolower(pathinfo($document->original_name, PATHINFO_EXTENSION));
+            $isImage = false;
             if ($mime === 'application/pdf' || $extension === 'pdf') {
                 try {
                     $this->validatePdf($bytes);
@@ -68,6 +85,7 @@ class CaseReportBuilder
                 }
             } elseif (in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true)) {
                 $bytes = $this->imagePdf($bytes);
+                $isImage = true;
             } elseif (in_array($extension, ['txt', 'csv'], true)) {
                 $bytes = $this->textPdf($bytes, $document->original_name);
             } else {
@@ -75,27 +93,28 @@ class CaseReportBuilder
             }
             $this->validatePdf($bytes);
 
-            return ['pdf' => $bytes, 'status' => 'embedded'];
+            return ['pdf' => $bytes, 'status' => 'embedded', 'is_image' => $isImage];
         } catch (\Throwable $exception) {
             Log::warning('Report document preview unavailable', ['document_id' => $document->id, 'reason' => $exception->getMessage()]);
 
-            return ['pdf' => null, 'status' => $originalAvailable ? 'linked' : 'missing'];
+            return ['pdf' => null, 'status' => $originalAvailable ? 'linked' : 'missing', 'is_image' => false];
         }
     }
 
-    private function appendDocument(CaseReportPdf $merged, Document $document, array $result, string $checkName): void
+    private function appendDocument(CaseReportPdf $merged, Document $document, array $result, array $context): void
     {
         if ($result['pdf'] !== null) {
-            $this->appendPdf($merged, $result['pdf'], [
-                'check' => $checkName, 'name' => $document->original_name,
+            $this->appendPdf($merged, $result['pdf'], array_merge($context, [
+                'name'     => $document->original_name,
                 'uploader' => ucfirst($document->uploaded_by_role ?: 'Unknown'),
-            ]);
+                'is_image' => (bool) ($result['is_image'] ?? false),
+            ]));
         }
     }
 
-    private function renderPdf(string $view, array $data): string
+    private function renderPdf(string $view, array $data, array|string $paper = 'a4'): string
     {
-        return Pdf::loadView($view, $data)->setPaper('a4')->setOption([
+        return Pdf::loadView($view, $data)->setPaper($paper)->setOption([
             'enable_font_subsetting' => true, 'isRemoteEnabled' => false,
         ])->output();
     }
@@ -142,11 +161,26 @@ class CaseReportBuilder
 
                 continue;
             }
-            $merged->AddPage($size['orientation'], 'A4');
-            $merged->evidenceHeader($evidence, $page, $count);
-            $scale = min(($merged->GetPageWidth() - 24) / $size['width'], ($merged->GetPageHeight() - 48) / $size['height']);
-            $width = $size['width'] * $scale;
-            $merged->useTemplate($template, ($merged->GetPageWidth() - $width) / 2, 32, $width, $size['height'] * $scale);
+            $orientation = ($evidence['is_image'] ?? false) ? 'P' : $size['orientation'];
+            $merged->AddPage($orientation, 'A4');
+            $box = $merged->evidenceHeader($evidence, $page, $count);
+            $scale = min($box['w'] / $size['width'], $box['h'] / $size['height']);
+            $drawW = $size['width'] * $scale;
+            $drawH = $size['height'] * $scale;
+
+            // Auto-fit & gently stretch images to fill the full snapshot frame when width or height is slightly less
+            if ($evidence['is_image'] ?? false) {
+                if ($drawW / $box['w'] >= 0.65) {
+                    $drawW = $box['w'];
+                }
+                if ($drawH / $box['h'] >= 0.65) {
+                    $drawH = $box['h'];
+                }
+            }
+
+            $x = $box['x'] + (($box['w'] - $drawW) / 2);
+            $y = $box['y'] + (($box['h'] - $drawH) / 2);
+            $merged->useTemplate($template, $x, $y, $drawW, $drawH);
         }
     }
 
@@ -157,18 +191,22 @@ class CaseReportBuilder
             throw new \RuntimeException('Unreadable image.');
         }
         try {
-            $max = max(imagesx($image), imagesy($image));
+            $origW = max(1, imagesx($image));
+            $origH = max(1, imagesy($image));
+            $max = max($origW, $origH);
             if ($max > 2400) {
                 $scale = 2400 / $max;
-                $resized = imagescale($image, (int) round(imagesx($image) * $scale), (int) round(imagesy($image) * $scale));
+                $resized = imagescale($image, (int) round($origW * $scale), (int) round($origH * $scale));
                 if ($resized !== false) {
                     imagedestroy($image);
                     $image = $resized;
+                    $origW = imagesx($image);
+                    $origH = imagesy($image);
                 }
             }
-            $canvas = imagecreatetruecolor(imagesx($image), imagesy($image));
+            $canvas = imagecreatetruecolor($origW, $origH);
             imagefill($canvas, 0, 0, imagecolorallocate($canvas, 255, 255, 255));
-            imagecopy($canvas, $image, 0, 0, 0, 0, imagesx($image), imagesy($image));
+            imagecopy($canvas, $image, 0, 0, 0, 0, $origW, $origH);
             ob_start();
             try {
                 imagejpeg($canvas, null, 90);
@@ -180,9 +218,26 @@ class CaseReportBuilder
         } finally {
             imagedestroy($image);
         }
+
+        // Size the single-page image PDF to match the A4 Snapshot Zone (184mm x 214mm),
+        // scaling small images UP and stretching slightly-under-sized dimensions cleanly to fill the frame.
+        $boxW = 184.0;
+        $boxH = 214.0;
+        $scale = min($boxW / $origW, $boxH / $origH);
+        $pageW = round($origW * $scale, 2);
+        $pageH = round($origH * $scale, 2);
+        if ($pageW / $boxW >= 0.65) {
+            $pageW = $boxW;
+        }
+        if ($pageH / $boxH >= 0.65) {
+            $pageH = $boxH;
+        }
+
+        $mmToPt = 2.83464567;
+        $paper = [0, 0, $pageW * $mmToPt, $pageH * $mmToPt];
         $imageUri = 'data:image/jpeg;base64,'.base64_encode($bytes);
 
-        return $this->renderPdf('reports.evidence-image', compact('imageUri'));
+        return $this->renderPdf('reports.evidence-image', compact('imageUri', 'pageW', 'pageH'), $paper);
     }
 
     private function textPdf(string $bytes, string $title): string
