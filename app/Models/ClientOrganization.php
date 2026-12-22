@@ -9,10 +9,15 @@ class ClientOrganization extends Model
     protected $hidden = ['hrms_token_hash'];
 
     protected $fillable = [
-        'name', 'gstin', 'contact_person', 'contact_email', 'contact_phone', 'address', 'is_active',
+        'name', 'package_name', 'package_price_paise', 'package_checks',
+        'gstin', 'contact_person', 'contact_email', 'contact_phone', 'address', 'is_active',
     ];
 
-    protected $casts = ['is_active' => 'boolean'];
+    protected $casts = [
+        'is_active'           => 'boolean',
+        'package_price_paise' => 'integer',
+        'package_checks'      => 'array',
+    ];
 
     public function users()
     {

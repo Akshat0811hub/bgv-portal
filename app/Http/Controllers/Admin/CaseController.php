@@ -57,7 +57,8 @@ class CaseController extends Controller
 
     public function store(Request $request)
     {
-        $validCheckSlugs = Check::where('active', true)->pluck('slug')->toArray();
+        $activeChecks = Check::where('active', true)->get()->keyBy('slug');
+        $validCheckSlugs = $activeChecks->keys()->toArray();
 
         $data = $request->validate([
             'client_organization_id' => 'nullable|exists:client_organizations,id',
@@ -67,18 +68,55 @@ class CaseController extends Controller
             'candidate_father_name' => 'nullable|string|max:150',
             'candidate_designation' => 'nullable|string|max:100',
             'mode' => 'required|in:send_link,admin_upload,self_upload',
-            'checks' => 'required|array|min:1|max:20',
+            'checks' => 'required|array|min:1|max:25',
             'checks.*' => ['required', 'string', 'in:'.implode(',', $validCheckSlugs)],
             'check_files' => 'nullable|array',
-            'check_files.*.*.*' => 'file|max:10240|mimes:pdf,jpg,jpeg,png,webp,doc,docx,odt,rtf,txt,csv,xls,xlsx,ods,ppt,pptx,odp,odg,odf,fodt,fods,fodp',
+            'check_files.*.*.*' => 'file|max:25600|mimes:pdf,jpg,jpeg,png,webp,doc,docx,odt,rtf,txt,csv,xls,xlsx,ods,ppt,pptx,odp,odg,odf,fodt,fods,fodp',
+            'case_documents' => 'nullable|array|max:10',
+            'case_documents.*' => 'file|max:25600|mimes:pdf,jpg,jpeg,png,webp,doc,docx',
         ]);
 
-        $case = DB::transaction(function () use ($data) {
+        $organization = ! empty($data['client_organization_id'])
+            ? ClientOrganization::find($data['client_organization_id'])
+            : null;
+        $packageSlugs = is_array($organization?->package_checks) ? $organization->package_checks : [];
+        $hasPackage = count($packageSlugs) > 0 && (int) ($organization?->package_price_paise ?? 0) > 0;
+
+        $selectedSlugs = array_values(array_unique($data['checks']));
+        $usedPackage = $hasPackage && count(array_intersect($selectedSlugs, $packageSlugs)) > 0;
+        $packagePricePaise = $usedPackage ? (int) $organization->package_price_paise : 0;
+        $additionalPricePaise = 0;
+
+        $checkRows = [];
+        foreach ($selectedSlugs as $slug) {
+            $isInPack = $hasPackage && in_array($slug, $packageSlugs, true);
+            $isAdditional = ! $isInPack;
+            $pricePaise = $isAdditional ? (int) ($activeChecks[$slug]->standard_price_paise ?? 20000) : 0;
+            if ($isAdditional) {
+                $additionalPricePaise += $pricePaise;
+            }
+            $checkRows[] = [
+                'check_type'    => $slug,
+                'status'        => 'Pending',
+                'is_additional' => $isAdditional,
+                'price_paise'   => $pricePaise,
+            ];
+        }
+
+        $subtotalPaise = $packagePricePaise + $additionalPricePaise;
+        $gstPaise = (int) round($subtotalPaise * 0.18);
+        $totalPricePaise = $subtotalPaise + $gstPaise;
+
+        $case = DB::transaction(function () use ($data, $checkRows, $packagePricePaise, $additionalPricePaise, $gstPaise, $totalPricePaise) {
             $case = Cases::create([
                 'case_number' => Cases::generateCaseNumber(),
                 'client_organization_id' => $data['client_organization_id'] ?? null,
                 'created_by' => auth()->id(),
                 'status' => 'Pending',
+                'package_price_paise' => $packagePricePaise,
+                'additional_price_paise' => $additionalPricePaise,
+                'gst_paise' => $gstPaise,
+                'total_price_paise' => $totalPricePaise,
                 'candidate_name' => $data['candidate_name'],
                 'candidate_email' => $data['candidate_email'] ?? null,
                 'candidate_phone' => $data['candidate_phone'] ?? null,
@@ -87,8 +125,8 @@ class CaseController extends Controller
                 'case_start_date' => today(),
             ]);
 
-            foreach ($data['checks'] as $slug) {
-                $case->checks()->create(['check_type' => $slug, 'status' => 'Pending']);
+            foreach ($checkRows as $row) {
+                $case->checks()->create($row);
             }
 
             return $case;
@@ -98,6 +136,11 @@ class CaseController extends Controller
 
         // Persist any details / documents the admin entered (optional in either mode).
         $this->captureCheckSubmission($request, $case, 'admin');
+        foreach ((array) $request->file('case_documents', []) as $file) {
+            if ($file && $file->isValid()) {
+                $this->storeDocument($file, $case, null, '_case_pdf', 'admin');
+            }
+        }
         $case->syncStatusAndCloseDate();
 
         // Always generate a token so the case has an active upload link ready to copy/share anytime.

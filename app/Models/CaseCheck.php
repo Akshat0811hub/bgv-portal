@@ -7,14 +7,17 @@ use Illuminate\Database\Eloquent\Model;
 class CaseCheck extends Model
 {
     protected $fillable = [
-        'case_id', 'check_type', 'custom_name', 'status', 'form_data', 'verified_data', 'comments', 'custom_schema', 'completed_at',
+        'case_id', 'check_type', 'custom_name', 'status', 'is_additional', 'price_paise',
+        'form_data', 'verified_data', 'comments', 'custom_schema', 'completed_at',
     ];
 
     protected $casts = [
-        'form_data' => 'array',
+        'is_additional' => 'boolean',
+        'price_paise'   => 'integer',
+        'form_data'     => 'array',
         'verified_data' => 'array',
         'custom_schema' => 'array',
-        'completed_at' => 'datetime',
+        'completed_at'  => 'datetime',
     ];
 
     public function effectiveSchema(?array $globalSchema = null): array

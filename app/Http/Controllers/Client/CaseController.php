@@ -44,13 +44,25 @@ class CaseController extends Controller
     {
         $checks = Check::where('active', true)->get();
         $schemas = $checks->mapWithKeys(fn ($c) => [$c->slug => $c->schema ?? []]);
+        $organization = auth()->user()->clientOrganization;
+        $packageSlugs = is_array($organization?->package_checks) ? $organization->package_checks : [];
+        $packagePricePaise = (int) ($organization?->package_price_paise ?? 0);
+        $checkPrices = $checks->mapWithKeys(fn ($c) => [$c->slug => (int) ($c->standard_price_paise ?? 20000)]);
 
-        return view('client.cases.create', compact('checks', 'schemas'));
+        return view('client.cases.create', compact(
+            'checks',
+            'schemas',
+            'organization',
+            'packageSlugs',
+            'packagePricePaise',
+            'checkPrices'
+        ));
     }
 
     public function store(Request $request)
     {
-        $validCheckSlugs = Check::where('active', true)->pluck('slug')->toArray();
+        $activeChecks = Check::where('active', true)->get()->keyBy('slug');
+        $validCheckSlugs = $activeChecks->keys()->toArray();
 
         $data = $request->validate([
             'candidate_name' => 'required|string|max:150',
@@ -59,20 +71,54 @@ class CaseController extends Controller
             'candidate_father_name' => 'nullable|string|max:150',
             'candidate_designation' => 'nullable|string|max:100',
             'mode' => 'required|in:send_link,admin_upload,self_upload',
-            'checks' => 'required|array|min:1|max:20',
+            'checks' => 'required|array|min:1|max:25',
             'checks.*' => ['required', 'string', 'in:'.implode(',', $validCheckSlugs)],
             'check_files' => 'nullable|array',
-            'check_files.*.*.*' => 'file|max:10240|mimes:pdf,jpg,jpeg,png,webp,doc,docx,odt,rtf,txt,csv,xls,xlsx,ods,ppt,pptx,odp,odg,odf,fodt,fods,fodp',
+            'check_files.*.*.*' => 'file|max:25600|mimes:pdf,jpg,jpeg,png,webp,doc,docx,odt,rtf,txt,csv,xls,xlsx,ods,ppt,pptx,odp,odg,odf,fodt,fods,fodp',
+            'case_documents' => 'nullable|array|max:10',
+            'case_documents.*' => 'file|max:25600|mimes:pdf,jpg,jpeg,png,webp,doc,docx',
         ]);
 
         $user = auth()->user();
+        $organization = $user->clientOrganization;
+        $packageSlugs = is_array($organization?->package_checks) ? $organization->package_checks : [];
+        $hasPackage = count($packageSlugs) > 0 && (int) ($organization?->package_price_paise ?? 0) > 0;
 
-        $case = DB::transaction(function () use ($data, $user) {
+        $selectedSlugs = array_values(array_unique($data['checks']));
+        $usedPackage = $hasPackage && count(array_intersect($selectedSlugs, $packageSlugs)) > 0;
+        $packagePricePaise = $usedPackage ? (int) $organization->package_price_paise : 0;
+        $additionalPricePaise = 0;
+
+        $checkRows = [];
+        foreach ($selectedSlugs as $slug) {
+            $isInPack = $hasPackage && in_array($slug, $packageSlugs, true);
+            $isAdditional = ! $isInPack;
+            $pricePaise = $isAdditional ? (int) ($activeChecks[$slug]->standard_price_paise ?? 20000) : 0;
+            if ($isAdditional) {
+                $additionalPricePaise += $pricePaise;
+            }
+            $checkRows[] = [
+                'check_type'    => $slug,
+                'status'        => 'Pending',
+                'is_additional' => $isAdditional,
+                'price_paise'   => $pricePaise,
+            ];
+        }
+
+        $subtotalPaise = $packagePricePaise + $additionalPricePaise;
+        $gstPaise = (int) round($subtotalPaise * 0.18);
+        $totalPricePaise = $subtotalPaise + $gstPaise;
+
+        $case = DB::transaction(function () use ($data, $user, $checkRows, $packagePricePaise, $additionalPricePaise, $gstPaise, $totalPricePaise) {
             $case = Cases::create([
                 'case_number' => Cases::generateCaseNumber(),
                 'client_organization_id' => $user->client_organization_id,
                 'created_by' => $user->id,
                 'status' => 'Pending',
+                'package_price_paise' => $packagePricePaise,
+                'additional_price_paise' => $additionalPricePaise,
+                'gst_paise' => $gstPaise,
+                'total_price_paise' => $totalPricePaise,
                 'candidate_name' => $data['candidate_name'],
                 'candidate_email' => $data['candidate_email'] ?? null,
                 'candidate_phone' => $data['candidate_phone'] ?? null,
@@ -81,8 +127,8 @@ class CaseController extends Controller
                 'case_start_date' => today(),
             ]);
 
-            foreach ($data['checks'] as $checkType) {
-                $case->checks()->create(['check_type' => $checkType, 'status' => 'Pending']);
+            foreach ($checkRows as $row) {
+                $case->checks()->create($row);
             }
 
             return $case;
@@ -92,6 +138,11 @@ class CaseController extends Controller
 
         // Persist any details/documents the client entered (optional in either mode).
         $this->captureCheckSubmission($request, $case, 'client');
+        foreach ((array) $request->file('case_documents', []) as $file) {
+            if ($file && $file->isValid()) {
+                $this->storeDocument($file, $case, null, '_case_pdf', 'client');
+            }
+        }
         $case->syncStatusAndCloseDate();
 
         // Always generate a token so the case has an active upload link ready to copy/share anytime.

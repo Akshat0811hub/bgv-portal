@@ -16,6 +16,7 @@ use App\Http\Controllers\Client\DashboardController as ClientDashboard;
 use App\Http\Controllers\Client\ProfileController as ClientProfile;
 use App\Http\Controllers\Client\ReportController as ClientReport;
 use App\Http\Controllers\DocumentController;
+use App\Http\Controllers\EscalationController;
 use App\Http\Controllers\ReportDownloadController;
 use App\Http\Middleware\AdminMiddleware;
 use App\Http\Middleware\ClientMiddleware;
@@ -51,7 +52,13 @@ Route::middleware(['auth', AdminMiddleware::class])->prefix('admin')->name('admi
     Route::get('/dashboard', [AdminDashboard::class, 'index'])->name('dashboard');
     Route::get('/billing', [BillingController::class, 'index'])->name('billing.index');
     Route::post('/billing/invoices', [BillingController::class, 'invoice'])->name('billing.invoice');
+    Route::put('/billing/invoices/{invoice}', [BillingController::class, 'updateInvoice'])->name('billing.invoice.update');
+    Route::put('/billing/organizations/{organization}/package', [BillingController::class, 'updatePackage'])->name('billing.package.update');
     Route::post('/billing/invoices/{invoice}/payments', [BillingController::class, 'payment'])->name('billing.payment');
+
+    // Client Escalations Inbox
+    Route::get('/escalations', [EscalationController::class, 'adminIndex'])->name('escalations.index');
+    Route::patch('/escalations/{escalation}/status', [EscalationController::class, 'updateStatus'])->name('escalations.status');
 
     // Case management
     Route::get('/cases', [AdminCase::class, 'index'])->name('cases.index');
@@ -95,6 +102,8 @@ Route::middleware(['auth', AdminMiddleware::class])->prefix('admin')->name('admi
 Route::middleware(['auth', ClientMiddleware::class])->prefix('client')->name('client.')->group(function () {
     Route::get('/dashboard', [ClientDashboard::class, 'index'])->name('dashboard');
     Route::get('/billing', [BillingController::class, 'index'])->name('billing.index');
+    Route::get('/support', [EscalationController::class, 'clientIndex'])->name('support.index');
+    Route::post('/support/escalations', [EscalationController::class, 'store'])->name('support.store');
     Route::get('/integrations/hrms', [HrmsController::class, 'settings'])->name('hrms.settings');
     Route::post('/integrations/hrms/preview', [HrmsController::class, 'preview'])->name('hrms.preview');
     Route::post('/integrations/hrms/selected', [HrmsController::class, 'selected'])->name('hrms.selected');

@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Cases;
+use App\Models\Check;
 use App\Models\ClientOrganization;
 use App\Models\MonthlyInvoice;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -18,7 +20,11 @@ class BillingController extends Controller
 
     private function ensureBillingTables(): void
     {
-        if (! Schema::hasTable('monthly_invoices') || ! Schema::hasTable('invoice_payments')) {
+        if (
+            ! Schema::hasTable('monthly_invoices') ||
+            ! Schema::hasTable('invoice_payments') ||
+            ! Schema::hasColumn('client_organizations', 'package_price_paise')
+        ) {
             Artisan::call('migrate', ['--force' => true]);
         }
     }
@@ -28,6 +34,7 @@ class BillingController extends Controller
         $admin = $request->user()->isAdmin();
         abort_unless($admin || $request->user()->managesCompany(), 403);
         $this->ensureBillingTables();
+
         $data = $request->validate(['month' => 'sometimes|required|date_format:Y-m']);
         $month = $data['month'] ?? now()->format('Y-m');
         $start = Carbon::createFromFormat('!Y-m', $month);
@@ -36,7 +43,9 @@ class BillingController extends Controller
 
         $companies = ClientOrganization::query()
             ->when(! $admin, fn ($query) => $query->whereKey($request->user()->client_organization_id))
-            ->orderBy('name')->get(['id', 'name']);
+            ->orderBy('name')
+            ->get(['id', 'name', 'package_name', 'package_price_paise', 'package_checks']);
+
         $invoices = MonthlyInvoice::whereIn('client_organization_id', $companies->modelKeys())
             ->where('billing_month', '>=', $startDate)->where('billing_month', '<', $nextDate)
             ->withSum('payments as paid_paise', 'amount_paise')->get()->keyBy('client_organization_id');
@@ -46,6 +55,7 @@ class BillingController extends Controller
             ->whereIn('monthly_invoices.client_organization_id', $companies->modelKeys())
             ->where('invoice_payments.received_on', '>=', $startDate)
             ->where('invoice_payments.received_on', '<', $nextDate);
+
         $receipts = (clone $paymentQuery)
             ->groupBy('monthly_invoices.client_organization_id')
             ->selectRaw('monthly_invoices.client_organization_id, SUM(invoice_payments.amount_paise) AS received')
@@ -56,7 +66,29 @@ class BillingController extends Controller
             ->paginate(15, ['client_organizations.name', 'monthly_invoices.billing_month', 'invoice_payments.received_on', 'invoice_payments.amount_paise'])
             ->withQueryString();
 
-        return view('billing.index', compact('admin', 'month', 'start', 'companies', 'invoices', 'receipts', 'payments'));
+        // Monthly Package vs Additional Checks + 18% GST accrual per company
+        $caseAccruals = Cases::query()
+            ->whereIn('client_organization_id', $companies->modelKeys())
+            ->where('created_at', '>=', $startDate)
+            ->where('created_at', '<', $nextDate)
+            ->groupBy('client_organization_id')
+            ->selectRaw('client_organization_id, COUNT(*) AS case_count, SUM(package_price_paise) AS pack_paise, SUM(additional_price_paise) AS addon_paise, SUM(gst_paise) AS gst_paise, SUM(total_price_paise) AS total_paise')
+            ->get()
+            ->keyBy('client_organization_id');
+
+        $allChecks = $admin ? Check::where('active', true)->orderBy('id')->get() : collect();
+
+        return view('billing.index', compact(
+            'admin',
+            'month',
+            'start',
+            'companies',
+            'invoices',
+            'receipts',
+            'payments',
+            'caseAccruals',
+            'allChecks'
+        ));
     }
 
     public function invoice(Request $request)
@@ -79,6 +111,46 @@ class BillingController extends Controller
         }
 
         return redirect()->route('admin.billing.index', ['month' => $data['month']])->with('success', 'Monthly invoice created.');
+    }
+
+    public function updateInvoice(Request $request, MonthlyInvoice $invoice)
+    {
+        $this->ensureBillingTables();
+        $data = $request->validate([
+            'amount' => self::AMOUNT_RULES,
+        ]);
+
+        $newAmount = $this->paise($data['amount']);
+        $alreadyPaid = (int) $invoice->payments()->sum('amount_paise');
+        if ($newAmount < $alreadyPaid) {
+            throw ValidationException::withMessages(['amount' => 'Invoice amount cannot be less than the amount already paid.']);
+        }
+
+        $invoice->update(['amount_paise' => $newAmount]);
+
+        return redirect()->route('admin.billing.index', ['month' => $invoice->billing_month->format('Y-m')])
+            ->with('success', 'Monthly invoice updated.');
+    }
+
+    public function updatePackage(Request $request, ClientOrganization $organization)
+    {
+        $this->ensureBillingTables();
+        $validSlugs = Check::where('active', true)->pluck('slug')->toArray();
+
+        $data = $request->validate([
+            'package_name'   => 'nullable|string|max:120',
+            'package_price'  => ['required', 'regex:/^\d{1,9}(?:\.\d{1,2})?$/', 'numeric', 'min:0'],
+            'package_checks' => 'nullable|array',
+            'package_checks.*' => ['string', 'in:'.implode(',', $validSlugs)],
+        ]);
+
+        $organization->update([
+            'package_name'        => trim((string) ($data['package_name'] ?? '')) ?: 'Contracted Package',
+            'package_price_paise' => $this->paise((string) $data['package_price']),
+            'package_checks'      => array_values($data['package_checks'] ?? []),
+        ]);
+
+        return back()->with('success', "Contracted package updated for {$organization->name}.");
     }
 
     public function payment(Request $request, MonthlyInvoice $invoice)

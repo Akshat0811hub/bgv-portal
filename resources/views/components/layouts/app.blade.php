@@ -80,6 +80,25 @@
         </a>
 
         <p class="section-label px-3 pt-4">Reports</p>
+        @php
+            $openEscalationsCount = 0;
+            try {
+                if (\Illuminate\Support\Facades\Schema::hasTable('escalations')) {
+                    $openEscalationsCount = \App\Models\Escalation::where('status', 'Open')->count();
+                }
+            } catch (\Throwable $e) {
+                $openEscalationsCount = 0;
+            }
+        @endphp
+        <a href="{{ route('admin.escalations.index') }}" class="{{ request()->routeIs('admin.escalations.*') ? 'nav-item-active' : 'nav-item-inactive' }} justify-between">
+            <span class="flex items-center gap-3">
+                <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/></svg>
+                Escalations
+            </span>
+            @if($openEscalationsCount > 0)
+                <span class="px-2 py-0.5 rounded-full bg-red-500 text-white text-[10px] font-bold">{{ $openEscalationsCount }}</span>
+            @endif
+        </a>
         <a href="{{ route('admin.billing.index') }}" class="{{ request()->routeIs('admin.billing.*') ? 'nav-item-active' : 'nav-item-inactive' }}">
             <span class="w-5 text-center font-semibold" aria-hidden="true">₹</span>
             Monthly Billing
@@ -120,6 +139,11 @@
             <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
             MIS Report
         </a>
+        <a href="{{ route('client.support.index') }}"
+           class="{{ request()->routeIs('client.support.*') ? 'nav-item-active' : 'nav-item-inactive' }}">
+            <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M18.364 5.636l-3.536 3.536m0 5.656l3.536 3.536M9.172 9.172L5.636 5.636m3.536 9.192l-3.536 3.536M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-5 0a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
+            SPOC &amp; Escalation
+        </a>
 
         @if(auth()->user()->managesCompany())
         <p class="section-label px-3 pt-4">Account</p>
@@ -135,6 +159,24 @@
         @endif
         @endif
     </nav>
+
+    @if(!auth()->user()->isAdmin())
+    {{-- Dedicated SPOC + Escalation Quick Cards --}}
+    <div class="px-3 pb-3 pt-2 border-t border-white/10 space-y-2 text-xs">
+        <a href="{{ route('client.support.index', ['level' => 1]) }}" class="block bg-white/10 hover:bg-white/15 rounded-xl p-2.5 space-y-0.5 transition">
+            <div class="text-teal-300 font-bold text-[10px] uppercase tracking-wider">Dedicated SPOC (Level 1)</div>
+            <div class="font-bold text-white">Mrs. Diksha Suri</div>
+            <div class="text-slate-300 text-[11px]">+91-92117-11377</div>
+            <div class="text-teal-300 text-[10px] truncate">diksha@orbitverify.com</div>
+        </a>
+        <a href="{{ route('client.support.index', ['level' => 2]) }}" class="block bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/30 rounded-xl p-2.5 space-y-0.5 transition">
+            <div class="text-amber-300 font-bold text-[10px] uppercase tracking-wider">Escalation (VP Ops)</div>
+            <div class="font-bold text-white">Mr. Vishal Mittal</div>
+            <div class="text-slate-200 text-[11px]">+91-77019-69169</div>
+            <div class="text-amber-300 font-bold text-[10px]">Full Escalation Matrix →</div>
+        </a>
+    </div>
+    @endif
 
     {{-- User profile --}}
     <div class="border-t border-white/10 p-4">

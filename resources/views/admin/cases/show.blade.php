@@ -12,6 +12,17 @@
                 <x-status-badge :status="$case->status" />
             </div>
             <p class="page-subtitle">{{ $case->candidate_name }} · {{ $case->clientOrganization->name ?? '—' }}</p>
+            @if(($case->total_price_paise ?? 0) > 0)
+                <div class="flex flex-wrap items-center gap-1.5 mt-1.5 text-xs">
+                    @if(($case->package_price_paise ?? 0) > 0)
+                        <span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold">Contracted Pack: ₹{{ number_format($case->package_price_paise / 100, 2) }}</span>
+                    @endif
+                    @if(($case->additional_price_paise ?? 0) > 0)
+                        <span class="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-semibold">Additional Checks: ₹{{ number_format($case->additional_price_paise / 100, 2) }}</span>
+                    @endif
+                    <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 font-semibold">GST (18%): ₹{{ number_format(($case->gst_paise ?? 0) / 100, 2) }} · Total: ₹{{ number_format($case->total_price_paise / 100, 2) }}</span>
+                </div>
+            @endif
         </div>
     </div>
     <div class="flex items-center gap-2.5">
@@ -64,7 +75,12 @@
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
                     </div>
                     <div class="min-w-0">
-                        <div class="font-semibold text-[#0f2044] truncate">{{ $check->display_name }}</div>
+                        <div class="font-semibold text-[#0f2044] truncate flex items-center gap-2">
+                            <span>{{ $check->display_name }}</span>
+                            @if($check->is_additional)
+                                <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200 shrink-0">Additional{{ ($check->price_paise ?? 0) > 0 ? ' · ₹'.number_format($check->price_paise / 100, 0) : '' }}</span>
+                            @endif
+                        </div>
                         <div class="text-xs text-[#64748b] flex items-center gap-2 mt-0.5">
                             @if($check->completed_at)
                                 <span>Verified {{ $check->completed_at->format('d M Y, h:i A') }}</span>

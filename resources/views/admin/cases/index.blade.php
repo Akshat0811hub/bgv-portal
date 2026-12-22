@@ -62,7 +62,20 @@
                         <div class="font-semibold text-[#1e293b]">{{ $case->candidate_name }}</div>
                         <div class="text-xs text-[#64748b]">{{ $case->candidate_email }}</div>
                     </td>
-                    <td class="text-sm text-[#475569] font-medium">{{ $case->clientOrganization->name ?? '—' }}</td>
+                    <td class="text-sm text-[#475569] font-medium">
+                        <div>{{ $case->clientOrganization->name ?? '—' }}</div>
+                        @if(($case->total_price_paise ?? 0) > 0)
+                            <div class="text-[11px] mt-0.5 flex flex-wrap gap-1">
+                                @if(($case->package_price_paise ?? 0) > 0)
+                                    <span class="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold">Pack ₹{{ number_format($case->package_price_paise / 100, 0) }}</span>
+                                @endif
+                                @if(($case->additional_price_paise ?? 0) > 0)
+                                    <span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-semibold">+ Add-on ₹{{ number_format($case->additional_price_paise / 100, 0) }}</span>
+                                @endif
+                                <span class="text-slate-500">(Total ₹{{ number_format($case->total_price_paise / 100, 0) }} incl. 18% GST)</span>
+                            </div>
+                        @endif
+                    </td>
                     <td>
                         <x-dashboard-check-progress :total="$case->checks_count" :completed="$case->completed_checks_count" />
                     </td>

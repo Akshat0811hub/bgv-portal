@@ -14,14 +14,19 @@ class Cases extends Model
 
     protected $fillable = [
         'case_number', 'client_organization_id', 'created_by', 'status',
+        'package_price_paise', 'additional_price_paise', 'gst_paise', 'total_price_paise',
         'candidate_name', 'candidate_email', 'candidate_phone',
         'candidate_father_name', 'candidate_designation',
         'case_start_date', 'report_closed_date', 'admin_notes',
     ];
 
     protected $casts = [
-        'case_start_date'    => 'date',
-        'report_closed_date' => 'date',
+        'case_start_date'        => 'date',
+        'report_closed_date'     => 'date',
+        'package_price_paise'    => 'integer',
+        'additional_price_paise' => 'integer',
+        'gst_paise'              => 'integer',
+        'total_price_paise'      => 'integer',
     ];
 
     public function clientOrganization()
