@@ -67,8 +67,6 @@
                     $schema = $check->effectiveSchema($schemas[$check->check_type] ?? []);
                 @endphp
 
-                <x-check-field-editor :check="$check" :case="$case" :schema="$schema" :action="route('client.cases.checks.schema', [$case, $check])" />
-
                 @if(!$case->isCompletedStatus())
                 <div x-data="{ editingDetails: false }" class="rounded-xl border border-slate-200 p-4">
                     <div class="flex flex-wrap items-center justify-between gap-3">

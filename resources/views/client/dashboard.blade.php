@@ -14,8 +14,10 @@
             @endif
         </div>
         <div class="flex flex-wrap gap-2">
-            @if(auth()->user()->managesCompany())
+            @if(auth()->user()->client_organization_id)
                 <a href="{{ route('client.billing.index') }}" class="btn-outline">Monthly Billing</a>
+            @endif
+            @if(auth()->user()->managesCompany())
                 <a href="{{ route('client.hrms.settings') }}" class="btn-outline">Import candidates</a>
             @endif
             <a href="{{ route('client.cases.create') }}" class="btn-primary">

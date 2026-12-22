@@ -32,7 +32,8 @@ class BillingController extends Controller
     public function index(Request $request)
     {
         $admin = $request->user()->isAdmin();
-        abort_unless($admin || $request->user()->managesCompany(), 403);
+        $canViewClientBilling = $request->user()->is_verified && $request->user()->isClient() && $request->user()->client_organization_id !== null;
+        abort_unless($admin || $canViewClientBilling, 403);
         $this->ensureBillingTables();
 
         $data = $request->validate(['month' => 'sometimes|required|date_format:Y-m']);

@@ -128,7 +128,7 @@
         </a>
 
         <p class="section-label px-3 pt-4">Reports</p>
-        @if(auth()->user()->managesCompany())
+        @if(auth()->user()->client_organization_id)
             <a href="{{ route('client.billing.index') }}" class="{{ request()->routeIs('client.billing.*') ? 'nav-item-active' : 'nav-item-inactive' }}">
                 <span class="w-5 text-center font-semibold" aria-hidden="true">₹</span>
                 Monthly Billing
@@ -162,18 +162,20 @@
 
     @if(!auth()->user()->isAdmin())
     {{-- Dedicated SPOC + Escalation Quick Cards --}}
-    <div class="px-3 pb-3 pt-2 border-t border-white/10 space-y-2 text-xs">
-        <a href="{{ route('client.support.index', ['level' => 1]) }}" class="block bg-white/10 hover:bg-white/15 rounded-xl p-2.5 space-y-0.5 transition">
-            <div class="text-teal-300 font-bold text-[10px] uppercase tracking-wider">Dedicated SPOC (Level 1)</div>
-            <div class="font-bold text-white">Mrs. Diksha Suri</div>
-            <div class="text-slate-300 text-[11px]">+91-92117-11377</div>
-            <div class="text-teal-300 text-[10px] truncate">diksha@orbitverify.com</div>
+    <div class="px-3 pb-3 pt-3 border-t border-white/10 space-y-2.5 text-xs">
+        <a href="{{ route('client.support.index', ['level' => 1]) }}"
+           style="display:block; background:#132f5e; border:1px solid rgba(45,212,191,0.45); border-left:3px solid #14b8a6; border-radius:12px; padding:10px 12px; text-decoration:none;">
+            <div style="color:#5eead4; font-weight:700; font-size:10px; letter-spacing:0.05em; text-transform:uppercase;">Dedicated SPOC (Level 1)</div>
+            <div style="color:#ffffff; font-weight:700; font-size:12px; margin-top:2px;">Mrs. Diksha Suri</div>
+            <div style="color:#e2e8f0; font-size:11px; margin-top:1px;">+91-92117-11377</div>
+            <div style="color:#99f6e4; font-size:10.5px; margin-top:1px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">diksha@orbitverify.com</div>
         </a>
-        <a href="{{ route('client.support.index', ['level' => 2]) }}" class="block bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/30 rounded-xl p-2.5 space-y-0.5 transition">
-            <div class="text-amber-300 font-bold text-[10px] uppercase tracking-wider">Escalation (VP Ops)</div>
-            <div class="font-bold text-white">Mr. Vishal Mittal</div>
-            <div class="text-slate-200 text-[11px]">+91-77019-69169</div>
-            <div class="text-amber-300 font-bold text-[10px]">Full Escalation Matrix →</div>
+        <a href="{{ route('client.support.index', ['level' => 2]) }}"
+           style="display:block; background:#2b2316; border:1px solid rgba(251,191,36,0.5); border-left:3px solid #f59e0b; border-radius:12px; padding:10px 12px; text-decoration:none;">
+            <div style="color:#fcd34d; font-weight:700; font-size:10px; letter-spacing:0.05em; text-transform:uppercase;">Escalation (VP Ops)</div>
+            <div style="color:#ffffff; font-weight:700; font-size:12px; margin-top:2px;">Mr. Vishal Mittal</div>
+            <div style="color:#fef3c7; font-size:11px; margin-top:1px;">+91-77019-69169</div>
+            <div style="color:#fbbf24; font-weight:700; font-size:10.5px; margin-top:3px;">Full Escalation Matrix →</div>
         </a>
     </div>
     @endif

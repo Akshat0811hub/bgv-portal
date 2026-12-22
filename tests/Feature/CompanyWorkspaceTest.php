@@ -51,7 +51,7 @@ class CompanyWorkspaceTest extends TestCase
             ->assertOk()->assertSee('Owned Candidate')->assertDontSee('Team Candidate');
         $this->get(route('client.cases.show', $teamCase))->assertForbidden();
         $this->get(route('client.cases.index'))->assertOk()->assertSee('Owned Candidate')->assertDontSee('Team Candidate');
-        $this->get(route('client.billing.index'))->assertForbidden();
+        $this->get(route('client.billing.index'))->assertOk();
         $this->get(route('client.hrms.settings'))->assertForbidden();
         $this->get(route('client.profile.edit'))->assertForbidden();
         $csv = $this->get(route('client.reports.mis', ['export' => 1]))->streamedContent();

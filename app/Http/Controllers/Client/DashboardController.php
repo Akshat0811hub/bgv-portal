@@ -32,7 +32,7 @@ class DashboardController extends Controller
         ];
 
         $billing = null;
-        if ($user->managesCompany() && Schema::hasTable('monthly_invoices') && Schema::hasTable('invoice_payments')) {
+        if ($user->client_organization_id && Schema::hasTable('monthly_invoices') && Schema::hasTable('invoice_payments')) {
             $companyId = $user->client_organization_id;
             $totalBilled = (int) MonthlyInvoice::where('client_organization_id', $companyId)->sum('amount_paise');
             $totalPaid = (int) DB::table('invoice_payments')
