@@ -164,23 +164,18 @@ class CaseReportBuilder
             $orientation = ($evidence['is_image'] ?? false) ? 'P' : $size['orientation'];
             $merged->AddPage($orientation, 'A4');
             $box = $merged->evidenceHeader($evidence, $page, $count);
-            $scale = min($box['w'] / $size['width'], $box['h'] / $size['height']);
-            $drawW = $size['width'] * $scale;
-            $drawH = $size['height'] * $scale;
 
-            // Auto-fit & gently stretch images to fill the full snapshot frame when width or height is slightly less
             if ($evidence['is_image'] ?? false) {
-                if ($drawW / $box['w'] >= 0.65) {
-                    $drawW = $box['w'];
-                }
-                if ($drawH / $box['h'] >= 0.65) {
-                    $drawH = $box['h'];
-                }
+                // Always auto-fit & stretch every uploaded image (small or large) to fill the full Snapshot Zone cleanly
+                $merged->useTemplate($template, $box['x'], $box['y'], $box['w'], $box['h']);
+            } else {
+                $scale = min($box['w'] / $size['width'], $box['h'] / $size['height']);
+                $drawW = $size['width'] * $scale;
+                $drawH = $size['height'] * $scale;
+                $x = $box['x'] + (($box['w'] - $drawW) / 2);
+                $y = $box['y'] + (($box['h'] - $drawH) / 2);
+                $merged->useTemplate($template, $x, $y, $drawW, $drawH);
             }
-
-            $x = $box['x'] + (($box['w'] - $drawW) / 2);
-            $y = $box['y'] + (($box['h'] - $drawH) / 2);
-            $merged->useTemplate($template, $x, $y, $drawW, $drawH);
         }
     }
 
@@ -219,20 +214,9 @@ class CaseReportBuilder
             imagedestroy($image);
         }
 
-        // Size the single-page image PDF to match the A4 Snapshot Zone (184mm x 214mm),
-        // scaling small images UP and stretching slightly-under-sized dimensions cleanly to fill the frame.
-        $boxW = 184.0;
-        $boxH = 214.0;
-        $scale = min($boxW / $origW, $boxH / $origH);
-        $pageW = round($origW * $scale, 2);
-        $pageH = round($origH * $scale, 2);
-        if ($pageW / $boxW >= 0.65) {
-            $pageW = $boxW;
-        }
-        if ($pageH / $boxH >= 0.65) {
-            $pageH = $boxH;
-        }
-
+        // Always size the single-page image PDF to fill the exact A4 Snapshot Zone (184mm x 214mm)
+        $pageW = 184.0;
+        $pageH = 214.0;
         $mmToPt = 2.83464567;
         $paper = [0, 0, $pageW * $mmToPt, $pageH * $mmToPt];
         $imageUri = 'data:image/jpeg;base64,'.base64_encode($bytes);

@@ -60,9 +60,7 @@
                     <td class="text-sm text-[#64748b] whitespace-nowrap">{{ $case->created_at->format('d M Y') }}</td>
                     <td class="text-right">
                         <div class="flex items-center justify-end gap-1.5">
-                            @if(str_starts_with($case->status, 'Completed'))
-                                <a href="{{ route('client.cases.report', $case) }}" class="btn-outline btn-sm" title="Download PDF Report">PDF</a>
-                            @endif
+                            <a href="{{ route('client.cases.report', $case) }}" class="btn-outline btn-sm" title="Download Complete PDF Report">PDF</a>
                             <a href="{{ route('client.cases.show', $case) }}" class="btn-primary btn-sm whitespace-nowrap">View details</a>
                             <form method="POST" action="{{ route('client.cases.destroy', $case) }}"
                                   onsubmit="return confirm('Are you sure you want to permanently delete case {{ $case->case_number }} ({{ addslashes($case->candidate_name) }})? All checks and uploaded documents will be removed.');">

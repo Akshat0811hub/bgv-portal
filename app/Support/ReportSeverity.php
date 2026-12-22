@@ -181,4 +181,29 @@ class ReportSeverity
 
         return $counts;
     }
+
+    public static function logoPath(): ?string
+    {
+        $path = public_path('images/orbit-verify-logo.png');
+
+        return is_file($path) ? $path : null;
+    }
+
+    public static function logoDataUri(): ?string
+    {
+        static $cached = null;
+        if ($cached !== null) {
+            return $cached ?: null;
+        }
+        $path = self::logoPath();
+        if (! $path) {
+            $cached = '';
+
+            return null;
+        }
+        $bytes = @file_get_contents($path);
+        $cached = $bytes ? 'data:image/png;base64,'.base64_encode($bytes) : '';
+
+        return $cached ?: null;
+    }
 }

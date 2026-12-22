@@ -3,6 +3,7 @@
 
     $caseMeta = ReportSeverity::forCase($case->status);
     $summary  = ReportSeverity::summarizeChecks($case->checks);
+    $logoUri  = ReportSeverity::logoDataUri();
     $clientName = $case->clientOrganization->name ?? 'Client Organization';
     $startDate = optional($case->case_start_date)->format('d-M-Y') ?: optional($case->created_at)->format('d-M-Y');
     $finalDate = optional($case->report_closed_date)->format('d-M-Y') ?: now()->format('d-M-Y');
@@ -16,10 +17,19 @@
 <body>
 
 {{-- ==================== PAGE 1: COVER & REPORT DETAILS ==================== --}}
-<div class="cover-brand-wrap">
-    <div class="cover-brand-title">ORBIT <span>VERIFY</span></div>
-    <div class="cover-brand-sub">Background Verification &amp; Identity Check</div>
-</div>
+<table style="width:100%; border-collapse:collapse; margin-bottom:10px;">
+    <tr>
+        @if($logoUri)
+            <td style="width:42px; vertical-align:middle; padding:0;">
+                <img src="{{ $logoUri }}" alt="Orbit Verify" style="width:36px; height:36px; display:block;">
+            </td>
+        @endif
+        <td style="vertical-align:middle; padding:0;">
+            <div class="cover-brand-title">ORBIT <span>VERIFY</span></div>
+            <div class="cover-brand-sub">Background Verification &amp; Identity Check</div>
+        </td>
+    </tr>
+</table>
 
 <table class="hero-table">
     <tr>
@@ -146,8 +156,19 @@
 <table class="running-header">
     <tr>
         <td class="rh-left">
-            <strong>ORBIT VERIFY — BACKGROUND VERIFICATION REPORT</strong>
-            <span>Executive Summary — All Checks Overview</span>
+            <table style="width:100%; border-collapse:collapse;">
+                <tr>
+                    @if($logoUri)
+                        <td style="width:28px; border:0; padding:0; vertical-align:middle;">
+                            <img src="{{ $logoUri }}" alt="Orbit Verify" style="width:22px; height:22px; display:block;">
+                        </td>
+                    @endif
+                    <td style="border:0; padding:0; vertical-align:middle;">
+                        <strong>ORBIT VERIFY — BACKGROUND VERIFICATION REPORT</strong>
+                        <span>Executive Summary — All Checks Overview</span>
+                    </td>
+                </tr>
+            </table>
         </td>
         <td class="rh-right">
             Candidate: <strong>{{ $case->candidate_name }}</strong><br>

@@ -3,6 +3,7 @@
 
     $checkNum = str_pad((string) $number, 2, '0', STR_PAD_LEFT);
     $cMeta = ReportSeverity::forCheck($check->status);
+    $logoUri = ReportSeverity::logoDataUri();
     $clientName = $case->clientOrganization->name ?? 'Client Organization';
 
     $sections = $schema;
@@ -60,8 +61,19 @@
 <table class="running-header">
     <tr>
         <td class="rh-left">
-            <strong>ORBIT VERIFY — BACKGROUND VERIFICATION REPORT</strong>
-            <span>Check {{ $checkNum }} — {{ $check->display_name }}</span>
+            <table style="width:100%; border-collapse:collapse;">
+                <tr>
+                    @if($logoUri)
+                        <td style="width:28px; border:0; padding:0; vertical-align:middle;">
+                            <img src="{{ $logoUri }}" alt="Orbit Verify" style="width:22px; height:22px; display:block;">
+                        </td>
+                    @endif
+                    <td style="border:0; padding:0; vertical-align:middle;">
+                        <strong>ORBIT VERIFY — BACKGROUND VERIFICATION REPORT</strong>
+                        <span>Check {{ $checkNum }} — {{ $check->display_name }}</span>
+                    </td>
+                </tr>
+            </table>
         </td>
         <td class="rh-right">
             Candidate: <strong>{{ $case->candidate_name }}</strong><br>

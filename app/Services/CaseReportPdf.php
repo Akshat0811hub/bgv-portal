@@ -60,16 +60,23 @@ class CaseReportPdf extends Fpdi
         $this->Rect($margin, $y, $leftW, $rhH);
         $this->Rect($margin + $leftW, $y, $rightW, $rhH);
 
-        $this->SetXY($margin + 2.5, $y + 1.8);
+        $logoOffset = 2.5;
+        $logoPath = ReportSeverity::logoPath();
+        if ($logoPath) {
+            $this->Image($logoPath, $margin + 2.0, $y + 1.5, 9.0, 9.0, 'PNG');
+            $logoOffset = 12.5;
+        }
+
+        $this->SetXY($margin + $logoOffset, $y + 1.8);
         $this->SetFont('Helvetica', 'B', 7.5);
         $this->SetTextColor(15, 32, 68);
-        $this->Cell($leftW - 5, 3.8, $this->label('ORBIT VERIFY - BACKGROUND VERIFICATION REPORT', $leftW - 5));
+        $this->Cell($leftW - $logoOffset - 2, 3.8, $this->label('ORBIT VERIFY - BACKGROUND VERIFICATION REPORT', $leftW - $logoOffset - 2));
 
-        $this->SetXY($margin + 2.5, $y + 6.0);
+        $this->SetXY($margin + $logoOffset, $y + 6.0);
         $this->SetFont('Helvetica', 'B', 7.2);
         $this->SetTextColor(51, 65, 85);
         $subLeft = ($checkNum ? 'Check '.str_pad((string) $checkNum, 2, '0', STR_PAD_LEFT).' - ' : '').'Verification Snapshot ('.$checkTitle.')';
-        $this->Cell($leftW - 5, 3.8, $this->label($subLeft, $leftW - 5));
+        $this->Cell($leftW - $logoOffset - 2, 3.8, $this->label($subLeft, $leftW - $logoOffset - 2));
 
         $this->SetXY($margin + $leftW + 2.5, $y + 1.8);
         $this->SetFont('Helvetica', '', 7.2);

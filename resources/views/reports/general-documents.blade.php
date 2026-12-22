@@ -1,5 +1,8 @@
 @php
+    use App\Support\ReportSeverity;
+
     $clientName = $case->clientOrganization->name ?? 'Client Organization';
+    $logoUri = ReportSeverity::logoDataUri();
 @endphp
 <!DOCTYPE html>
 <html lang="en">
@@ -12,8 +15,19 @@
 <table class="running-header">
     <tr>
         <td class="rh-left">
-            <strong>ORBIT VERIFY — BACKGROUND VERIFICATION REPORT</strong>
-            <span>General Case Documents &amp; Additional Evidence</span>
+            <table style="width:100%; border-collapse:collapse;">
+                <tr>
+                    @if($logoUri)
+                        <td style="width:28px; border:0; padding:0; vertical-align:middle;">
+                            <img src="{{ $logoUri }}" alt="Orbit Verify" style="width:22px; height:22px; display:block;">
+                        </td>
+                    @endif
+                    <td style="border:0; padding:0; vertical-align:middle;">
+                        <strong>ORBIT VERIFY — BACKGROUND VERIFICATION REPORT</strong>
+                        <span>General Case Documents &amp; Additional Evidence</span>
+                    </td>
+                </tr>
+            </table>
         </td>
         <td class="rh-right">
             Candidate: <strong>{{ $case->candidate_name }}</strong><br>
