@@ -144,6 +144,7 @@ class CaseController extends Controller
             }
         }
         $case->syncStatusAndCloseDate();
+        \App\Models\MonthlyInvoice::recordCaseBill($case, autoApprove: false);
 
         // Always generate a token so the case has an active upload link ready to copy/share anytime.
         $token = Str::random(48);

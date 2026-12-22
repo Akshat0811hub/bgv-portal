@@ -139,13 +139,32 @@
                                     @endif
                                 </td>
                             @endif
-                            <td data-label="Invoice">{{ $invoice ? $rupees($invoice->amount_paise) : 'No invoice yet' }}</td>
+                            <td data-label="Invoice">
+                                @if($invoice)
+                                    <div class="font-semibold">{{ $rupees($invoice->amount_paise) }}</div>
+                                    @if($invoice->isPendingApproval())
+                                        <span style="display:inline-block; margin-top:3px; padding:2px 8px; border-radius:9999px; background:#fef3c7; color:#92400e; border:1px solid #fcd34d; font-size:10px; font-weight:700;">Pending Admin Approval</span>
+                                    @else
+                                        <span style="display:inline-block; margin-top:3px; padding:2px 8px; border-radius:9999px; background:#dcfce7; color:#166534; border:1px solid #86efac; font-size:10px; font-weight:700;">Approved ✓</span>
+                                    @endif
+                                @else
+                                    No invoice yet
+                                @endif
+                            </td>
                             <td data-label="Paid on invoice">{{ $invoice ? $rupees($paid) : '—' }}</td>
                             <td data-label="Balance due" class="font-semibold">{{ $invoice ? $rupees($balance) : '—' }}</td>
                             <td data-label="Received this month">{{ $rupees($receipts->get($company->id, 0)) }}</td>
                             @if($admin)
                                 <td class="space-y-2">
                                     @if($invoice)
+                                        @if($invoice->isPendingApproval())
+                                            <form method="POST" action="{{ route('admin.billing.approve', $invoice) }}">
+                                                @csrf
+                                                <button type="submit" style="background:#0d9488; color:#ffffff; border:none; border-radius:8px; padding:5px 10px; font-size:11px; font-weight:700; cursor:pointer;">
+                                                    Approve Bill ✓
+                                                </button>
+                                            </form>
+                                        @endif
                                         @if($balance > 0)
                                             <details>
                                                 <summary class="cursor-pointer text-teal-700 font-semibold text-xs">Add payment</summary>
@@ -203,6 +222,45 @@
             @if($payments->hasPages())
                 <div class="p-4">{{ $payments->links() }}</div>
             @endif
+        </section>
+    @endif
+
+    @if(isset($monthlyCases) && $monthlyCases->isNotEmpty())
+        <section class="card mt-5">
+            <div class="card-header">
+                <h2 class="font-semibold text-[#0f2044]">Cases billed in {{ $start->format('F Y') }}</h2>
+                <span class="text-xs text-slate-500">{{ $monthlyCases->count() }} {{ Str::plural('case', $monthlyCases->count()) }}</span>
+            </div>
+            <div class="table-wrap border-0 rounded-t-none billing-table">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Case No.</th>
+                            <th>Candidate</th>
+                            @if($admin)<th>Company</th>@endif
+                            <th>Date</th>
+                            <th>Package</th>
+                            <th>Additional</th>
+                            <th>GST (18%)</th>
+                            <th>Total</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach($monthlyCases as $mc)
+                            <tr>
+                                <td class="font-mono text-xs font-bold text-[#0f2044]">{{ $mc->case_number }}</td>
+                                <td class="font-semibold text-sm">{{ $mc->candidate_name }}</td>
+                                @if($admin)<td class="text-xs text-slate-600">{{ $mc->clientOrganization->name ?? '—' }}</td>@endif
+                                <td class="text-xs text-slate-500 whitespace-nowrap">{{ $mc->created_at->format('d M Y') }}</td>
+                                <td class="text-xs">{{ $rupees($mc->package_price_paise) }}</td>
+                                <td class="text-xs">{{ $rupees($mc->additional_price_paise) }}</td>
+                                <td class="text-xs">{{ $rupees($mc->gst_paise) }}</td>
+                                <td class="font-bold text-xs text-[#0f2044]">{{ $rupees($mc->total_price_paise) }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
         </section>
     @endif
 </x-layouts.app>

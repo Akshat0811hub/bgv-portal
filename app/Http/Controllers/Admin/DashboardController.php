@@ -57,6 +57,14 @@ class DashboardController extends Controller
             'caseChecks as completed_checks_count' => fn ($query) => $query->whereIn('case_checks.status', Cases::COMPLETED_CHECK_STATUSES),
         ])->paginate(8, ['id', 'name'], 'company_page')->withQueryString();
 
-        return view('admin.dashboard', compact('stats', 'totalAll', 'cases', 'organizations', 'companyProgress'));
+        $pendingApprovalInvoices = collect();
+        if (\Illuminate\Support\Facades\Schema::hasTable('monthly_invoices') && \Illuminate\Support\Facades\Schema::hasColumn('monthly_invoices', 'approval_status')) {
+            $pendingApprovalInvoices = \App\Models\MonthlyInvoice::with('clientOrganization:id,name')
+                ->where('approval_status', 'Pending Approval')
+                ->latest('updated_at')
+                ->get();
+        }
+
+        return view('admin.dashboard', compact('stats', 'totalAll', 'cases', 'organizations', 'companyProgress', 'pendingApprovalInvoices'));
     }
 }

@@ -43,33 +43,6 @@
         @endforeach
     </div>
 
-    @if(isset($billing))
-        @php $rupees = fn ($paise) => '₹'.number_format(((int) $paise) / 100, 2); @endphp
-        <section class="card mb-6">
-            <div class="card-header">
-                <div>
-                    <h2 class="font-semibold text-[#0f2044]">Billing &amp; Payment Summary</h2>
-                    <p class="text-xs text-slate-500 mt-0.5">Total billed, amount paid, and remaining balance due</p>
-                </div>
-                <a href="{{ route('client.billing.index') }}" class="btn-outline btn-sm">View Monthly Billing →</a>
-            </div>
-            <div class="p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-                    <div class="text-xs font-medium text-slate-500 uppercase tracking-wide">Total Billed (Payable)</div>
-                    <div class="text-xl font-bold text-[#0f2044] mt-1">{{ $rupees($billing['billed']) }}</div>
-                </div>
-                <div class="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4">
-                    <div class="text-xs font-medium text-emerald-700 uppercase tracking-wide">Amount Paid</div>
-                    <div class="text-xl font-bold text-emerald-800 mt-1">{{ $rupees($billing['paid']) }}</div>
-                </div>
-                <div class="rounded-xl border {{ $billing['pending'] > 0 ? 'border-amber-200 bg-amber-50/70' : 'border-slate-200 bg-slate-50/70' }} p-4">
-                    <div class="text-xs font-medium {{ $billing['pending'] > 0 ? 'text-amber-800' : 'text-slate-500' }} uppercase tracking-wide">Balance Pending</div>
-                    <div class="text-xl font-bold {{ $billing['pending'] > 0 ? 'text-amber-900' : 'text-[#0f2044]' }} mt-1">{{ $rupees($billing['pending']) }}</div>
-                </div>
-            </div>
-        </section>
-    @endif
-
     <section class="card">
         <div class="card-header">
             <h2 class="font-semibold text-[#0f2044]">Recent candidates</h2>

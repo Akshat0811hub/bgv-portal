@@ -53,6 +53,7 @@ Route::middleware(['auth', AdminMiddleware::class])->prefix('admin')->name('admi
     Route::get('/billing', [BillingController::class, 'index'])->name('billing.index');
     Route::post('/billing/invoices', [BillingController::class, 'invoice'])->name('billing.invoice');
     Route::put('/billing/invoices/{invoice}', [BillingController::class, 'updateInvoice'])->name('billing.invoice.update');
+    Route::post('/billing/invoices/{invoice}/approve', [BillingController::class, 'approve'])->name('billing.approve');
     Route::put('/billing/organizations/{organization}/package', [BillingController::class, 'updatePackage'])->name('billing.package.update');
     Route::post('/billing/invoices/{invoice}/payments', [BillingController::class, 'payment'])->name('billing.payment');
 

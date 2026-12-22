@@ -23,7 +23,8 @@ class BillingController extends Controller
         if (
             ! Schema::hasTable('monthly_invoices') ||
             ! Schema::hasTable('invoice_payments') ||
-            ! Schema::hasColumn('client_organizations', 'package_price_paise')
+            ! Schema::hasColumn('client_organizations', 'package_price_paise') ||
+            ! Schema::hasColumn('monthly_invoices', 'approval_status')
         ) {
             Artisan::call('migrate', ['--force' => true]);
         }
@@ -78,6 +79,14 @@ class BillingController extends Controller
             ->keyBy('client_organization_id');
 
         $allChecks = $admin ? Check::where('active', true)->orderBy('id')->get() : collect();
+        $monthlyCases = Cases::query()
+            ->whereIn('client_organization_id', $companies->modelKeys())
+            ->where('created_at', '>=', $startDate)
+            ->where('created_at', '<', $nextDate)
+            ->with('clientOrganization:id,name')
+            ->latest()
+            ->limit(50)
+            ->get(['id', 'case_number', 'candidate_name', 'client_organization_id', 'status', 'package_price_paise', 'additional_price_paise', 'gst_paise', 'total_price_paise', 'created_at']);
 
         return view('billing.index', compact(
             'admin',
@@ -88,7 +97,8 @@ class BillingController extends Controller
             'receipts',
             'payments',
             'caseAccruals',
-            'allChecks'
+            'allChecks',
+            'monthlyCases'
         ));
     }
 
@@ -106,12 +116,28 @@ class BillingController extends Controller
                 'client_organization_id' => $data['company'],
                 'billing_month' => $data['month'].'-01',
                 'amount_paise' => $this->paise($data['amount']),
+                'approval_status' => 'Approved',
+                'approved_at' => now(),
+                'approved_by' => $request->user()->id,
             ]);
         } catch (UniqueConstraintViolationException) {
             throw ValidationException::withMessages(['company' => 'This company already has an invoice for the selected month.']);
         }
 
-        return redirect()->route('admin.billing.index', ['month' => $data['month']])->with('success', 'Monthly invoice created.');
+        return redirect()->route('admin.billing.index', ['month' => $data['month']])->with('success', 'Monthly invoice created and approved.');
+    }
+
+    public function approve(Request $request, MonthlyInvoice $invoice)
+    {
+        $this->ensureBillingTables();
+        $invoice->update([
+            'approval_status' => 'Approved',
+            'approved_at'     => now(),
+            'approved_by'     => $request->user()->id,
+        ]);
+
+        return redirect()->route('admin.billing.index', ['month' => $invoice->billing_month->format('Y-m')])
+            ->with('success', 'Monthly bill approved successfully.');
     }
 
     public function updateInvoice(Request $request, MonthlyInvoice $invoice)

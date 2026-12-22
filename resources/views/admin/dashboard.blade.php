@@ -1,5 +1,59 @@
 <x-layouts.app title="Dashboard">
 
+{{-- Pending Client Bill Approval Pop-Up Modal --}}
+@if(isset($pendingApprovalInvoices) && $pendingApprovalInvoices->isNotEmpty())
+<div id="pending-bill-modal"
+     style="position:fixed; inset:0; z-index:9999; background:rgba(15,23,42,0.55); display:flex; align-items:center; justify-content:center; padding:16px;">
+    <div style="background:#ffffff; border-radius:16px; max-width:560px; width:100%; overflow:hidden; box-shadow:0 25px 50px -12px rgba(0,0,0,0.35); border:1px solid #cbd5e1;">
+        <div style="background:linear-gradient(135deg, #0b1f44 0%, #0f6b63 100%); color:#ffffff; padding:18px 22px; display:flex; align-items:center; justify-content:space-between; gap:12px;">
+            <div>
+                <div style="font-size:11px; font-weight:700; color:#fcd34d; text-transform:uppercase; letter-spacing:0.05em;">Action Required · Bill Approval Pending</div>
+                <h2 style="font-size:17px; font-weight:800; margin:4px 0 0; color:#ffffff;">New Client Case Bill Ready for Review</h2>
+            </div>
+            <button type="button" onclick="document.getElementById('pending-bill-modal').style.display='none'"
+                    style="background:rgba(255,255,255,0.15); color:#ffffff; border:none; border-radius:8px; width:30px; height:30px; font-weight:700; cursor:pointer;">✕</button>
+        </div>
+        <div style="padding:18px 22px; max-height:360px; overflow-y:auto;">
+            <p style="font-size:13px; color:#475569; margin:0 0 14px;">
+                A client has created a new case and their monthly bill has been automatically updated. Please review and approve the bill below:
+            </p>
+            <div style="display:flex; flex-direction:column; gap:10px;">
+                @foreach($pendingApprovalInvoices as $inv)
+                <div style="border:1px solid #fcd34d; background:#fffbeb; border-radius:12px; padding:12px 14px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
+                    <div>
+                        <div style="font-weight:700; font-size:14px; color:#0f2044;">{{ $inv->clientOrganization->name ?? 'Client Company' }}</div>
+                        <div style="font-size:12px; color:#64748b; margin-top:2px;">
+                            Month: <strong>{{ $inv->billing_month->format('F Y') }}</strong> ·
+                            Updated Bill: <strong style="color:#0f2044;">₹{{ number_format(((int) $inv->amount_paise) / 100, 2) }}</strong>
+                        </div>
+                    </div>
+                    <div style="display:flex; align-items:center; gap:8px;">
+                        <form method="POST" action="{{ route('admin.billing.approve', $inv) }}">
+                            @csrf
+                            <button type="submit" style="background:#0d9488; color:#ffffff; border:none; border-radius:8px; padding:7px 12px; font-size:12px; font-weight:700; cursor:pointer;">
+                                Approve Bill ✓
+                            </button>
+                        </form>
+                        <a href="{{ route('admin.billing.index', ['month' => $inv->billing_month->format('Y-m')]) }}"
+                           style="background:#ffffff; color:#0f2044; border:1px solid #cbd5e1; border-radius:8px; padding:7px 10px; font-size:12px; font-weight:600; text-decoration:none;">
+                            Review →
+                        </a>
+                    </div>
+                </div>
+                @endforeach
+            </div>
+        </div>
+        <div style="background:#f8fafc; border-top:1px solid #e2e8f0; padding:12px 22px; display:flex; align-items:center; justify-content:space-between;">
+            <a href="{{ route('admin.billing.index') }}" style="font-size:12px; font-weight:700; color:#0d9488; text-decoration:none;">Open Monthly Billing →</a>
+            <button type="button" onclick="document.getElementById('pending-bill-modal').style.display='none'"
+                    style="background:#e2e8f0; color:#334155; border:none; border-radius:8px; padding:7px 14px; font-size:12px; font-weight:600; cursor:pointer;">
+                Dismiss for Now
+            </button>
+        </div>
+    </div>
+</div>
+@endif
+
 {{-- Stats row — clickable status filters --}}
 @php
 $statCards = [

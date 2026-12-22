@@ -69,6 +69,20 @@ class ClientPortalEnhancementsTest extends TestCase
             ->assertOk()->assertSee('Pack ₹1,300')->assertSee('+ Add-on ₹300');
         $this->get(route('admin.cases.show', $case))
             ->assertOk()->assertSee('Contracted Pack: ₹1,300.00')->assertSee('Additional Checks: ₹300.00');
+
+        // Monthly invoice was automatically created as Pending Approval and triggers Admin Dashboard pop-up
+        $invoice = MonthlyInvoice::sole();
+        $this->assertSame(188800, $invoice->amount_paise);
+        $this->assertSame('Pending Approval', $invoice->approval_status);
+
+        $this->get(route('admin.dashboard'))
+            ->assertOk()->assertSee('New Client Case Bill Ready for Review')->assertSee('Oxycure Pvt Ltd');
+
+        // Admin approves the bill -> pop-up disappears
+        $this->post(route('admin.billing.approve', $invoice))->assertRedirect();
+        $this->assertSame('Approved', $invoice->fresh()->approval_status);
+        $this->get(route('admin.dashboard'))
+            ->assertOk()->assertDontSee('New Client Case Bill Ready for Review');
     }
 
     public function test_client_escalation_is_visible_to_admin_and_can_be_resolved(): void
