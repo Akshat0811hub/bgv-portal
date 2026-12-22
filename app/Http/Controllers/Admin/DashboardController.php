@@ -58,7 +58,7 @@ class DashboardController extends Controller
         ])->paginate(8, ['id', 'name'], 'company_page')->withQueryString();
 
         $pendingApprovalInvoices = collect();
-        if (\Illuminate\Support\Facades\Schema::hasTable('monthly_invoices') && \Illuminate\Support\Facades\Schema::hasColumn('monthly_invoices', 'approval_status')) {
+        if (config('features.enterprise_enabled') && \Illuminate\Support\Facades\Schema::hasTable('monthly_invoices') && \Illuminate\Support\Facades\Schema::hasColumn('monthly_invoices', 'approval_status')) {
             $pendingApprovalInvoices = \App\Models\MonthlyInvoice::with('clientOrganization:id,name')
                 ->where('approval_status', 'Pending Approval')
                 ->latest('updated_at')

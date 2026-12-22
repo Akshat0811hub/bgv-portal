@@ -64,7 +64,7 @@
                     </td>
                     <td class="text-sm text-[#475569] font-medium">
                         <div>{{ $case->clientOrganization->name ?? '—' }}</div>
-                        @if(($case->total_price_paise ?? 0) > 0)
+                        @if(config('features.enterprise_enabled') && ($case->total_price_paise ?? 0) > 0)
                             <div class="text-[11px] mt-0.5 flex flex-wrap gap-1">
                                 @if(($case->package_price_paise ?? 0) > 0)
                                     <span class="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold">Pack ₹{{ number_format($case->package_price_paise / 100, 0) }}</span>

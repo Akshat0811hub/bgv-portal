@@ -1,12 +1,13 @@
 <x-layouts.app title="New Case">
 @php
-    $hasPackage = !empty($packageSlugs) && ($packagePricePaise ?? 0) > 0;
+    $enterpriseOn = (bool) config('features.enterprise_enabled');
+    $hasPackage = $enterpriseOn && !empty($packageSlugs) && ($packagePricePaise ?? 0) > 0;
     $packageChecksList = $hasPackage ? $checks->filter(fn ($c) => in_array($c->slug, $packageSlugs, true)) : collect();
     $additionalChecksList = $hasPackage ? $checks->reject(fn ($c) => in_array($c->slug, $packageSlugs, true)) : $checks;
     $defaultSelected = old('checks', $hasPackage ? $packageSlugs : []);
 @endphp
 
-<div class="max-w-6xl">
+<div class="{{ $enterpriseOn ? 'max-w-6xl' : 'max-w-4xl' }}">
     <div class="page-header">
         <div class="flex items-center gap-3">
             <a href="{{ route('client.cases.index') }}" class="text-[#64748b] hover:text-[#0f2044] transition-colors">
@@ -26,8 +27,8 @@
     <form method="POST" action="{{ route('client.cases.store') }}" enctype="multipart/form-data" id="create-case-form">
         @csrf
 
-        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-            <div class="lg:col-span-2 space-y-5">
+        <div class="{{ $enterpriseOn ? 'grid grid-cols-1 lg:grid-cols-3 gap-6 items-start' : 'space-y-5' }}">
+            <div class="{{ $enterpriseOn ? 'lg:col-span-2 space-y-5' : 'space-y-5' }}">
 
                 {{-- Candidate info --}}
                 <div class="card">
@@ -178,7 +179,9 @@
                                        @checked(in_array($check->slug, $defaultSelected))>
                                 <div class="flex-1 min-w-0">
                                     <div class="font-medium text-sm text-[#1e293b]">{{ $check->name }}</div>
-                                    <div class="text-[11px] text-teal-700 font-semibold mt-0.5">₹{{ number_format($stdPaise / 100, 0) }} + GST</div>
+                                    @if($enterpriseOn)
+                                        <div class="text-[11px] text-teal-700 font-semibold mt-0.5">₹{{ number_format($stdPaise / 100, 0) }} + GST</div>
+                                    @endif
                                 </div>
                             </label>
                             @endforeach
@@ -207,8 +210,18 @@
                     <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
                     <span>The case will be created and an upload link will be generated. You can click "Send Upload Link" from the case page whenever you are ready.</span>
                 </div>
+                @unless($enterpriseOn)
+                <div class="flex items-center gap-2.5 pt-1">
+                    <button type="submit" id="submit-btn" class="btn-primary !px-5 !py-2" disabled>
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+                        <span>Create Case</span>
+                    </button>
+                    <a href="{{ route('client.cases.index') }}" class="btn-outline !px-4 !py-2">Cancel</a>
+                </div>
+                @endunless
             </div>
 
+            @if($enterpriseOn)
             {{-- Right Sticky Live Billing Summary --}}
             <div class="card p-5 space-y-4 lg:sticky lg:top-20">
                 <div class="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -247,6 +260,7 @@
                     <a href="{{ route('client.cases.index') }}" class="btn-outline w-full justify-center !py-2">Cancel</a>
                 </div>
             </div>
+            @endif
         </div>
     </form>
 </div>

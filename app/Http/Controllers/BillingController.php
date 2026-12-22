@@ -20,6 +20,8 @@ class BillingController extends Controller
 
     private function ensureBillingTables(): void
     {
+        abort_unless(config('features.enterprise_enabled'), 404);
+
         if (
             ! Schema::hasTable('monthly_invoices') ||
             ! Schema::hasTable('invoice_payments') ||
@@ -182,6 +184,7 @@ class BillingController extends Controller
 
     public function payment(Request $request, MonthlyInvoice $invoice)
     {
+        $this->ensureBillingTables();
         $data = $request->validate([
             'amount' => self::AMOUNT_RULES,
             'received_on' => 'required|date_format:Y-m-d|before_or_equal:today',

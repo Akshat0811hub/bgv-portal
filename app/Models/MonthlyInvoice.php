@@ -46,6 +46,9 @@ class MonthlyInvoice extends Model
      */
     public static function recordCaseBill(Cases $case, bool $autoApprove = false): void
     {
+        if (! config('features.enterprise_enabled')) {
+            return;
+        }
         if (! $case->client_organization_id || (int) $case->total_price_paise <= 0) {
             return;
         }

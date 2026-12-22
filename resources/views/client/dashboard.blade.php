@@ -14,7 +14,7 @@
             @endif
         </div>
         <div class="flex flex-wrap gap-2">
-            @if(auth()->user()->client_organization_id)
+            @if(config('features.enterprise_enabled') && auth()->user()->client_organization_id)
                 <a href="{{ route('client.billing.index') }}" class="btn-outline">Monthly Billing</a>
             @endif
             @if(auth()->user()->managesCompany())

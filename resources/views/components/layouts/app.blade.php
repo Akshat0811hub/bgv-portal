@@ -80,6 +80,7 @@
         </a>
 
         <p class="section-label px-3 pt-4">Reports</p>
+        @if(config('features.enterprise_enabled'))
         @php
             $openEscalationsCount = 0;
             try {
@@ -103,6 +104,7 @@
             <span class="w-5 text-center font-semibold" aria-hidden="true">₹</span>
             Monthly Billing
         </a>
+        @endif
         <a href="{{ route('admin.reports.mis') }}"
            class="{{ request()->routeIs('admin.reports.*') ? 'nav-item-active' : 'nav-item-inactive' }}">
             <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
@@ -128,7 +130,7 @@
         </a>
 
         <p class="section-label px-3 pt-4">Reports</p>
-        @if(auth()->user()->client_organization_id)
+        @if(config('features.enterprise_enabled') && auth()->user()->client_organization_id)
             <a href="{{ route('client.billing.index') }}" class="{{ request()->routeIs('client.billing.*') ? 'nav-item-active' : 'nav-item-inactive' }}">
                 <span class="w-5 text-center font-semibold" aria-hidden="true">₹</span>
                 Monthly Billing
@@ -155,7 +157,7 @@
         @endif
     </nav>
 
-    @if(!auth()->user()->isAdmin())
+    @if(config('features.enterprise_enabled') && !auth()->user()->isAdmin())
     {{-- Dedicated SPOC + Escalation Quick Cards --}}
     <div class="px-3 pb-3 pt-3 border-t border-white/10 space-y-2.5 text-xs">
         <a href="{{ route('client.support.index', ['level' => 1]) }}"

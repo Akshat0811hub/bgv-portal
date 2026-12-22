@@ -12,7 +12,7 @@
                 <x-status-badge :status="$case->status" />
             </div>
             <p class="page-subtitle">{{ $case->candidate_name }} · {{ $case->clientOrganization->name ?? '—' }}</p>
-            @if(($case->total_price_paise ?? 0) > 0)
+            @if(config('features.enterprise_enabled') && ($case->total_price_paise ?? 0) > 0)
                 <div class="flex flex-wrap items-center gap-1.5 mt-1.5 text-xs">
                     @if(($case->package_price_paise ?? 0) > 0)
                         <span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold">Contracted Pack: ₹{{ number_format($case->package_price_paise / 100, 2) }}</span>
@@ -77,7 +77,7 @@
                     <div class="min-w-0">
                         <div class="font-semibold text-[#0f2044] truncate flex items-center gap-2">
                             <span>{{ $check->display_name }}</span>
-                            @if($check->is_additional)
+                            @if(config('features.enterprise_enabled') && $check->is_additional)
                                 <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200 shrink-0">Additional{{ ($check->price_paise ?? 0) > 0 ? ' · ₹'.number_format($check->price_paise / 100, 0) : '' }}</span>
                             @endif
                         </div>

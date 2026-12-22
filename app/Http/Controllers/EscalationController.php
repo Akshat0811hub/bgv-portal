@@ -12,6 +12,8 @@ class EscalationController extends Controller
 {
     private function ensureTable(): void
     {
+        abort_unless(config('features.enterprise_enabled'), 404);
+
         if (! Schema::hasTable('escalations')) {
             Artisan::call('migrate', ['--force' => true]);
         }
