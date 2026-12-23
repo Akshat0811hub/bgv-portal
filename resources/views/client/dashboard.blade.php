@@ -17,8 +17,8 @@
             @if(config('features.enterprise_enabled') && auth()->user()->client_organization_id)
                 <a href="{{ route('client.billing.index') }}" class="btn-outline">Monthly Billing</a>
             @endif
-            @if(auth()->user()->managesCompany())
-                <a href="{{ route('client.hrms.settings') }}" class="btn-outline">Import candidates</a>
+            @if(auth()->user()->client_organization_id)
+                <a href="{{ route('client.hrms.settings') }}" class="btn-outline">HR Apps / Import</a>
             @endif
             <a href="{{ route('client.cases.create') }}" class="btn-primary">
                 <svg class="w-4 h-4" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg>

@@ -142,12 +142,16 @@
             MIS Report
         </a>
 
-        @if(auth()->user()->managesCompany())
-        <p class="section-label px-3 pt-4">Account</p>
+        @if(auth()->user()->client_organization_id)
+        <p class="section-label px-3 pt-4">Integrations</p>
         <a href="{{ route('client.hrms.settings') }}" class="{{ request()->routeIs('client.hrms.*') ? 'nav-item-active' : 'nav-item-inactive' }}">
             <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M8 12h8m-4-5V4m-5 3h10v5a5 5 0 01-5 5 5 5 0 01-5-5V7Zm5 10v3m-2-13V4m4 3V4"/></svg>
-            HRMS Integration
+            HR Apps &amp; HRMS
         </a>
+        @endif
+
+        @if(auth()->user()->managesCompany())
+        <p class="section-label px-3 pt-4">Account</p>
         <a href="{{ route('client.profile.edit') }}"
            class="{{ request()->routeIs('client.profile.*') ? 'nav-item-active' : 'nav-item-inactive' }}">
             <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>

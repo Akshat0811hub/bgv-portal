@@ -215,8 +215,9 @@ class HrmsController extends Controller
 
     private function managedCompany(Request $request): ClientOrganization
     {
-        abort_unless($request->user()->managesCompany(), 403);
+        $user = $request->user();
+        abort_unless($user->is_verified && $user->isClient() && $user->client_organization_id !== null, 403);
 
-        return ClientOrganization::where('is_active', true)->findOrFail($request->user()->client_organization_id);
+        return ClientOrganization::where('is_active', true)->findOrFail($user->client_organization_id);
     }
 }
