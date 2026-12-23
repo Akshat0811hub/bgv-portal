@@ -17,19 +17,14 @@
 <body>
 
 {{-- ==================== PAGE 1: COVER & REPORT DETAILS ==================== --}}
-<table style="width:100%; border-collapse:collapse; margin-bottom:10px;">
-    <tr>
-        @if($logoUri)
-            <td style="width:42px; vertical-align:middle; padding:0;">
-                <img src="{{ $logoUri }}" alt="Orbit Verify" style="width:36px; height:36px; display:block;">
-            </td>
-        @endif
-        <td style="vertical-align:middle; padding:0;">
-            <div class="cover-brand-title">ORBIT <span>VERIFY</span></div>
-            <div class="cover-brand-sub">Background Verification &amp; Identity Check</div>
-        </td>
-    </tr>
-</table>
+<div style="margin-bottom:10px;">
+    @if($logoUri)
+        <img src="{{ $logoUri }}" alt="Orbit Verify" style="height:58px; width:auto; display:block;">
+    @else
+        <div class="cover-brand-title">ORBIT <span>VERIFY</span></div>
+        <div class="cover-brand-sub">Background Verification &amp; Identity Check</div>
+    @endif
+</div>
 
 <table class="hero-table">
     <tr>
@@ -159,8 +154,8 @@
             <table style="width:100%; border-collapse:collapse;">
                 <tr>
                     @if($logoUri)
-                        <td style="width:28px; border:0; padding:0; vertical-align:middle;">
-                            <img src="{{ $logoUri }}" alt="Orbit Verify" style="width:22px; height:22px; display:block;">
+                        <td style="width:46px; border:0; padding:0; vertical-align:middle;">
+                            <img src="{{ $logoUri }}" alt="Orbit Verify" style="width:40px; height:26px; display:block;">
                         </td>
                     @endif
                     <td style="border:0; padding:0; vertical-align:middle;">

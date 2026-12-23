@@ -63,8 +63,8 @@ class CaseReportPdf extends Fpdi
         $logoOffset = 2.5;
         $logoPath = ReportSeverity::logoPath();
         if ($logoPath) {
-            $this->Image($logoPath, $margin + 2.0, $y + 1.5, 9.0, 9.0, 'PNG');
-            $logoOffset = 12.5;
+            $this->Image($logoPath, $margin + 1.8, $y + 1.5, 13.8, 9.0, 'PNG');
+            $logoOffset = 17.5;
         }
 
         $this->SetXY($margin + $logoOffset, $y + 1.8);
