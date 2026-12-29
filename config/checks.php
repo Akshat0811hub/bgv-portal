@@ -148,9 +148,10 @@ return [
 
     'Credit History Check' => [
         '_self' => [
-            ['name' => 'mobile',              'label' => 'Mobile', 'placeholder' => 'Enter your mobile no.'],
-            ['name' => 'pan',                 'label' => 'PAN',    'placeholder' => 'Enter your pan number'],
-            ['name' => 'candidateName',       'label' => 'Name',   'placeholder' => 'Enter your name'],
+            ['name' => 'candidateName',       'label' => 'Candidate Name'],
+            ['name' => 'address',             'label' => 'Address'],
+            ['name' => 'dob',                 'label' => 'Date of Birth', 'type' => 'date'],
+            ['name' => '_file',               'label' => 'Upload Credit Report', 'type' => 'file'],
         ],
     ],
 

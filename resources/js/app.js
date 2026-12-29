@@ -50,6 +50,7 @@ Alpine.data('checkFieldEditor', (config) => ({
                 name: field.name,
                 label: field.label,
                 type: field.type,
+                
                 options: ['radio', 'select'].includes(field.type)
                     ? field.optionsText.split(/\r?\n/).map(option => option.trim()).filter(Boolean)
                     : [],

@@ -17,6 +17,54 @@
     <div class="alert-error mb-5">{{ $errors->first() }}</div>
     @endif
 
+    {{-- Bulk CSV Case Creation --}}
+    <details class="card mb-5" @if($errors->has('bulk_csv')) open @endif>
+        <summary class="card-header cursor-pointer flex flex-wrap items-center justify-between gap-2">
+            <div>
+                <span class="font-semibold text-[#0f2044]">Bulk Upload Candidates (CSV / Excel)</span>
+                <span class="text-xs text-[#64748b] block mt-0.5">Create up to 50 cases at once with a single CSV upload</span>
+            </div>
+            <span class="btn-outline btn-sm">Open Bulk Upload ▼</span>
+        </summary>
+        <form method="POST" action="{{ route('admin.cases.bulk') }}" enctype="multipart/form-data" class="card-body space-y-4">
+            @csrf
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                    <label class="form-label">Client Organization <span class="text-xs text-slate-400 font-normal">(Optional)</span></label>
+                    <select name="client_organization_id" class="form-select">
+                        <option value="">Select organization…</option>
+                        @foreach($organizations as $org)
+                            <option value="{{ $org->id }}">{{ $org->name }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div>
+                    <label class="form-label">CSV File <span class="text-red-500">*</span></label>
+                    <input type="file" name="bulk_csv" accept=".csv,text/csv" required class="form-input !py-1.5">
+                </div>
+                <div>
+                    <label class="form-label">Target TAT (Days)</label>
+                    <input type="number" name="tat_days" value="7" min="1" max="60" class="form-input">
+                </div>
+            </div>
+            <div>
+                <label class="form-label">Select Checks to Apply to All Uploaded Candidates <span class="text-red-500">*</span></label>
+                <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-40 overflow-y-auto p-3 rounded-xl border border-slate-200 bg-slate-50">
+                    @foreach($checks as $chk)
+                        <label class="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                            <input type="checkbox" name="checks[]" value="{{ $chk->slug }}" class="rounded text-[#0d9488]">
+                            <span class="truncate">{{ $chk->name }}</span>
+                        </label>
+                    @endforeach
+                </div>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <a href="{{ asset('bulk-cases-template.csv') }}" download class="btn-outline btn-sm">Download Sample CSV Template</a>
+                <button type="submit" class="btn-teal btn-sm">Create Bulk Cases →</button>
+            </div>
+        </form>
+    </details>
+
     <form method="POST" action="{{ route('admin.cases.store') }}" enctype="multipart/form-data" class="space-y-5" id="create-case-form">
         @csrf
 
@@ -46,9 +94,24 @@
                         <label class="form-label">Father's Name</label>
                         <input name="candidate_father_name" type="text" class="form-input" value="{{ old('candidate_father_name') }}" placeholder="Father's full name">
                     </div>
-                    <div class="sm:col-span-2">
+                    <div>
                         <label class="form-label">Phone Number</label>
                         <input name="candidate_phone" type="tel" class="form-input" value="{{ old('candidate_phone') }}" placeholder="+91 XXXXX XXXXX">
+                    </div>
+                    <div>
+                        <label class="form-label">Joining Date <span class="text-xs text-[#94a3b8] font-normal">(Optional)</span></label>
+                        <input name="joining_date" type="date" class="form-input" value="{{ old('joining_date') }}">
+                    </div>
+                    <div>
+                        <label class="form-label">Priority</label>
+                        <select name="priority" class="form-select">
+                            <option value="Normal" @selected(old('priority', 'Normal') === 'Normal')>Normal</option>
+                            <option value="Urgent" @selected(old('priority') === 'Urgent')>Urgent (High Priority)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="form-label">Target TAT (Days)</label>
+                        <input name="tat_days" type="number" min="1" max="60" class="form-input" value="{{ old('tat_days', 7) }}">
                     </div>
                 </div>
             </div>

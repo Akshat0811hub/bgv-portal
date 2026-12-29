@@ -20,10 +20,10 @@
             <p style="color:#e2e8f0; font-size:13px; margin-top:4px;">Connect Darwinbox, Keka, Zoho People, greytHR, Workday or SAP — or import candidates via CSV directly into <strong>{{ $company->name }}</strong>.</p>
         </div>
         <span style="background:#ffffff; color:#0f2044; border-radius:9999px; padding:6px 14px; font-size:12px; font-weight:700;">
-            {{ $company->hrms_token_hash ? '● Live API Key Active' : 'CSV Ready · API Key Optional' }}
+            {{ $company->hrms_token_hash ? '● Live API Key Active' : 'CSV Ready · API Key Optional' }}  
         </span>
     </section>
-
+<!--   -->
     @if($errors->any())
         <div class="alert-error" role="alert">{{ $errors->first() }}</div>
     @endif

@@ -18,6 +18,7 @@ use App\Http\Controllers\Client\ReportController as ClientReport;
 use App\Http\Controllers\DocumentController;
 use App\Http\Controllers\EscalationController;
 use App\Http\Controllers\ReportDownloadController;
+use App\Http\Controllers\TrackingController;
 use App\Http\Middleware\AdminMiddleware;
 use App\Http\Middleware\ClientMiddleware;
 use Illuminate\Support\Facades\Route;
@@ -65,9 +66,12 @@ Route::middleware(['auth', AdminMiddleware::class])->prefix('admin')->name('admi
     Route::get('/cases', [AdminCase::class, 'index'])->name('cases.index');
     Route::get('/cases/create', [AdminCase::class, 'create'])->name('cases.create');
     Route::post('/cases', [AdminCase::class, 'store'])->name('cases.store');
+    Route::post('/cases/bulk', [AdminCase::class, 'bulkStore'])->name('cases.bulk');
+    Route::post('/cases/bulk-report', [AdminCase::class, 'bulkDownload'])->name('cases.bulk-report');
     Route::get('/cases/{case}', [AdminCase::class, 'show'])->name('cases.show');
     Route::delete('/cases/{case}', [AdminCase::class, 'destroy'])->name('cases.destroy');
     Route::get('/cases/{case}/report', [AdminCase::class, 'report'])->name('cases.report');
+    Route::post('/cases/{case}/email-report', [AdminCase::class, 'emailReport'])->name('cases.email-report');
     Route::patch('/cases/{case}/candidate', [AdminCase::class, 'updateCandidate'])->name('cases.candidate.update');
     Route::post('/cases/{case}/checks', [AdminCase::class, 'addCheck'])->name('cases.checks.store');
     Route::delete('/cases/{case}/checks/{check}', [AdminCase::class, 'destroyCheck'])->name('cases.checks.destroy');
@@ -114,6 +118,8 @@ Route::middleware(['auth', ClientMiddleware::class])->prefix('client')->name('cl
     Route::get('/cases', [ClientCase::class, 'index'])->name('cases.index');
     Route::get('/cases/create', [ClientCase::class, 'create'])->name('cases.create');
     Route::post('/cases', [ClientCase::class, 'store'])->name('cases.store');
+    Route::post('/cases/bulk', [ClientCase::class, 'bulkStore'])->name('cases.bulk');
+    Route::post('/cases/bulk-report', [ClientCase::class, 'bulkDownload'])->name('cases.bulk-report');
     Route::get('/cases/{case}', [ClientCase::class, 'show'])->name('cases.show');
     Route::delete('/cases/{case}', [ClientCase::class, 'destroy'])->name('cases.destroy');
     Route::get('/cases/{case}/report', [ClientCase::class, 'report'])->name('cases.report');
@@ -142,6 +148,7 @@ Route::delete('/documents/{document}', [DocumentController::class, 'destroy'])
     ->name('documents.destroy')
     ->middleware('auth');
 
-// ── Candidate public upload (token-gated, no auth) ───────────────────────────
+// ── Candidate public upload & live tracker (token-gated, no auth) ────────────
 Route::get('/upload/{token}', [UploadController::class, 'show'])->name('candidate.upload.show');
 Route::post('/upload/{token}', [UploadController::class, 'store'])->name('candidate.upload.store')->middleware('throttle:candidate-upload');
+Route::get('/track/{token}', [TrackingController::class, 'show'])->name('cases.track');

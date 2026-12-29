@@ -14,41 +14,59 @@
 {{-- Filters --}}
 <div class="card mb-5">
     <div class="card-body py-4">
-        <form method="GET" class="flex flex-col sm:flex-row gap-3">
+        <form method="GET" class="flex flex-col sm:flex-row flex-wrap gap-3">
             <input type="text" name="search" value="{{ request('search') }}"
                    placeholder="Search by candidate name, case number, email, phone…"
-                   class="form-input flex-1">
+                   class="form-input flex-1 min-w-48">
             @if(isset($organizations))
-            <select name="org" class="form-select sm:w-48">
+            <select name="org" class="form-select sm:w-44">
                 <option value="">All Organizations</option>
                 @foreach($organizations as $org)
                 <option value="{{ $org->id }}" @selected(request('org') == $org->id)>{{ $org->name }}</option>
                 @endforeach
             </select>
             @endif
-            <select name="status" class="form-select sm:w-52">
+            <select name="status" class="form-select sm:w-44">
                 <option value="">All Statuses</option>
                 @foreach(['Pending', 'In Progress', 'Insufficiency', 'Amber', 'On Hold', 'Completed - Green (Clear)', 'Completed - Discrepancy Found'] as $s)
                 <option value="{{ $s }}" @selected(request('status') === $s)>{{ $s }}</option>
                 @endforeach
             </select>
+            <select name="priority" class="form-select sm:w-36">
+                <option value="">All Priority</option>
+                <option value="Urgent" @selected(request('priority') === 'Urgent')>Urgent Only</option>
+                <option value="Normal" @selected(request('priority') === 'Normal')>Normal</option>
+            </select>
+            <select name="tat" class="form-select sm:w-36">
+                <option value="">All TAT</option>
+                <option value="overdue" @selected(request('tat') === 'overdue')>Overdue Only</option>
+            </select>
             <button type="submit" class="btn-primary">Filter</button>
-            @if(request()->hasAny(['search', 'status', 'org']))
+            @if(request()->hasAny(['search', 'status', 'org', 'priority', 'tat']))
             <a href="{{ route('admin.cases.index') }}" class="btn-outline">Clear</a>
             @endif
         </form>
     </div>
 </div>
 
+<form id="admin-bulk-zip-form" method="POST" action="{{ route('admin.cases.bulk-report') }}" class="mb-3 flex items-center justify-between gap-3">
+    @csrf
+    <span class="text-xs text-slate-500">Select cases below to download multiple PDF reports together as a ZIP file.</span>
+    <button type="submit" id="admin-bulk-zip-btn" class="btn-teal btn-sm" disabled>
+        Download Selected PDFs (ZIP)
+    </button>
+</form>
+
 <div class="card">
     <div class="table-wrap border-0">
         <table class="data-table">
             <thead>
                 <tr>
+                    <th style="width:36px;"><input type="checkbox" id="admin-select-all-cases" class="rounded text-[#0d9488]" title="Select all"></th>
                     <th>Case No.</th>
                     <th>Candidate</th>
                     <th>Organization</th>
-                    <th>Progress</th>
+                    <th>Progress &amp; TAT</th>
                     <th>Status</th>
                     <th>Created</th>
                     <th class="text-right">Action</th>
@@ -57,6 +75,7 @@
             <tbody>
                 @forelse($cases as $case)
                 <tr>
+                    <td><input type="checkbox" name="case_ids[]" value="{{ $case->id }}" form="admin-bulk-zip-form" class="js-bulk-case rounded text-[#0d9488]"></td>
                     <td><a href="{{ route('admin.cases.show', $case) }}" class="font-mono text-xs font-bold text-[#0f2044] hover:text-[#0d9488] transition-colors">{{ $case->case_number }}</a></td>
                     <td>
                         <div class="font-semibold text-[#1e293b]">{{ $case->candidate_name }}</div>
@@ -78,14 +97,13 @@
                     </td>
                     <td>
                         <x-dashboard-check-progress :total="$case->checks_count" :completed="$case->completed_checks_count" />
+                        <div class="mt-1"><x-case-tat-badge :case="$case" /></div>
                     </td>
                     <td><x-status-badge :status="$case->status" /></td>
                     <td class="text-sm text-[#64748b] whitespace-nowrap">{{ $case->created_at->format('d M Y') }}</td>
                     <td class="text-right">
                         <div class="flex items-center justify-end gap-1.5">
-                            @if(str_starts_with($case->status, 'Completed'))
-                                <a href="{{ route('admin.cases.report', $case) }}" class="btn-outline btn-sm" title="Download PDF Report">PDF</a>
-                            @endif
+                            <a href="{{ route('admin.cases.report', $case) }}" class="btn-outline btn-sm" title="Download PDF Report">PDF</a>
                             <a href="{{ route('admin.cases.show', $case) }}" class="btn-primary btn-sm">Review</a>
                             <form method="POST" action="{{ route('admin.cases.destroy', $case) }}"
                                   onsubmit="return confirm('Are you sure you want to permanently delete case {{ $case->case_number }} ({{ addslashes($case->candidate_name) }})? All checks and uploaded documents will be removed.');">
@@ -99,7 +117,7 @@
                 </tr>
                 @empty
                 <tr>
-                    <td colspan="7" class="text-center py-16 text-[#64748b]">
+                    <td colspan="8" class="text-center py-16 text-[#64748b]">
                         <svg class="w-12 h-12 mx-auto text-[#cbd5e1] mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
                         No cases found
                     </td>
@@ -112,5 +130,25 @@
     <div class="px-6 py-4 border-t border-[#e2e8f0]">{{ $cases->links() }}</div>
     @endif
 </div>
+
+<script>
+(function () {
+    var all = document.getElementById('admin-select-all-cases');
+    var btn = document.getElementById('admin-bulk-zip-btn');
+    function sync() {
+        var boxes = document.querySelectorAll('.js-bulk-case');
+        var n = Array.from(boxes).filter(function (b) { return b.checked; }).length;
+        if (btn) {
+            btn.disabled = n === 0;
+            btn.textContent = n > 0 ? 'Download ' + n + ' Selected PDF' + (n > 1 ? 's' : '') + ' (ZIP)' : 'Download Selected PDFs (ZIP)';
+        }
+    }
+    if (all) all.addEventListener('change', function () {
+        document.querySelectorAll('.js-bulk-case').forEach(function (b) { b.checked = all.checked; });
+        sync();
+    });
+    document.querySelectorAll('.js-bulk-case').forEach(function (b) { b.addEventListener('change', sync); });
+})();
+</script>
 
 </x-layouts.app>

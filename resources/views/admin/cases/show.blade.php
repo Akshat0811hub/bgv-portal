@@ -10,6 +10,7 @@
             <div class="flex flex-wrap items-center gap-2.5">
                 <h1 class="page-title font-mono">{{ $case->case_number }}</h1>
                 <x-status-badge :status="$case->status" />
+                <x-case-tat-badge :case="$case" />
             </div>
             <p class="page-subtitle">{{ $case->candidate_name }} · {{ $case->clientOrganization->name ?? '—' }}</p>
             @if(config('features.enterprise_enabled') && ($case->total_price_paise ?? 0) > 0)
@@ -25,11 +26,17 @@
             @endif
         </div>
     </div>
-    <div class="flex items-center gap-2.5">
+    <div class="flex flex-wrap items-center gap-2.5">
         <a href="{{ route('admin.cases.report', $case) }}" class="btn-teal">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
             Download Complete Report
         </a>
+        <form method="POST" action="{{ route('admin.cases.email-report', $case) }}">
+            @csrf
+            <button type="submit" class="btn-outline" title="Email Final Report Notification to Client">
+                Email Report to Client
+            </button>
+        </form>
         <form method="POST" action="{{ route('admin.cases.destroy', $case) }}"
               onsubmit="return confirm('Are you sure you want to permanently delete case {{ $case->case_number }} ({{ addslashes($case->candidate_name) }})? All checks and uploaded documents will be removed.');">
             @csrf @method('DELETE')
@@ -247,6 +254,8 @@
 
     {{-- Right panel: case info --}}
     <div class="space-y-4">
+
+        <x-case-tracker-card :case="$case" />
 
         {{-- Candidate info (with inline Edit toggle) --}}
         <div class="card" x-data="{ editingCandidate: false }">

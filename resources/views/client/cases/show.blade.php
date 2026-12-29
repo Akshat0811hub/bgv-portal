@@ -9,6 +9,7 @@
             <div class="flex flex-wrap items-center gap-2.5">
                 <h1 class="page-title font-mono">{{ $case->case_number }}</h1>
                 <x-status-badge :status="$case->status" />
+                <x-case-tat-badge :case="$case" />
             </div>
             <p class="page-subtitle">{{ $case->candidate_name }}{{ $case->candidate_designation ? ' · ' . $case->candidate_designation : '' }}</p>
         </div>
@@ -114,6 +115,7 @@
 
     {{-- Right panel --}}
     <div class="space-y-4">
+        <x-case-tracker-card :case="$case" />
         <div class="card" x-data="{ editingCandidate: false }">
             <div class="card-header">
                 <h3 class="font-semibold text-[#0f2044]">Candidate Profile</h3>

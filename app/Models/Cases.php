@@ -17,17 +17,128 @@ class Cases extends Model
         'package_price_paise', 'additional_price_paise', 'gst_paise', 'total_price_paise',
         'candidate_name', 'candidate_email', 'candidate_phone',
         'candidate_father_name', 'candidate_designation',
-        'case_start_date', 'report_closed_date', 'admin_notes',
+        'case_start_date', 'joining_date', 'priority', 'tat_days', 'tracking_token',
+        'report_closed_date', 'admin_notes',
     ];
 
     protected $casts = [
         'case_start_date'        => 'date',
+        'joining_date'           => 'date',
         'report_closed_date'     => 'date',
+        'tat_days'               => 'integer',
         'package_price_paise'    => 'integer',
         'additional_price_paise' => 'integer',
         'gst_paise'              => 'integer',
         'total_price_paise'      => 'integer',
     ];
+
+    protected static function booted(): void
+    {
+        static::creating(function (self $case) {
+            if (empty($case->tracking_token)) {
+                $case->tracking_token = \Illuminate\Support\Str::random(32);
+            }
+            if (empty($case->priority)) {
+                $case->priority = 'Normal';
+            }
+            if (empty($case->tat_days)) {
+                $case->tat_days = 7;
+            }
+        });
+    }
+
+    public function tatInfo(): array
+    {
+        $start = ($this->case_start_date ?? $this->created_at ?? now())->copy()->startOfDay();
+        $target = max(1, (int) ($this->tat_days ?: 7));
+        $isCompleted = $this->isCompletedStatus();
+        $end = $isCompleted
+            ? ($this->report_closed_date ?? $this->updated_at ?? now())->copy()->startOfDay()
+            : now()->startOfDay();
+
+        $elapsed = max(0, (int) $start->diffInDays($end));
+
+        if ($isCompleted) {
+            $within = $elapsed <= $target;
+
+            return [
+                'elapsed'     => $elapsed,
+                'target'      => $target,
+                'remaining'   => max(0, $target - $elapsed),
+                'is_overdue'  => false,
+                'is_completed'=> true,
+                'label'       => 'Done in ' . $elapsed . 'd',
+                'tone'        => $within ? 'green' : 'slate',
+            ];
+        }
+
+        $remaining = $target - $elapsed;
+        if ($remaining < 0) {
+            return [
+                'elapsed'     => $elapsed,
+                'target'      => $target,
+                'remaining'   => $remaining,
+                'is_overdue'  => true,
+                'is_completed'=> false,
+                'label'       => 'Overdue +' . abs($remaining) . 'd',
+                'tone'        => 'red',
+            ];
+        }
+
+        if ($remaining <= 1) {
+            return [
+                'elapsed'     => $elapsed,
+                'target'      => $target,
+                'remaining'   => $remaining,
+                'is_overdue'  => false,
+                'is_completed'=> false,
+                'label'       => $remaining === 0 ? 'Due Today' : 'Due Tomorrow',
+                'tone'        => 'amber',
+            ];
+        }
+
+        return [
+            'elapsed'     => $elapsed,
+            'target'      => $target,
+            'remaining'   => $remaining,
+            'is_overdue'  => false,
+            'is_completed'=> false,
+            'label'       => 'Day ' . max(1, $elapsed) . ' / ' . $target,
+            'tone'        => 'green',
+        ];
+    }
+
+    public function clientNotificationEmails(): \Illuminate\Support\Collection
+    {
+        $this->loadMissing('createdBy');
+        $recipients = collect();
+
+        if ($this->client_organization_id) {
+            $orgEmails = User::where('client_organization_id', $this->client_organization_id)
+                ->where('role', 'organization')
+                ->where('is_verified', true)
+                ->pluck('email');
+            $recipients = $recipients->merge($orgEmails);
+        }
+
+        if ($this->createdBy && ! $this->createdBy->isAdmin() && $this->createdBy->email) {
+            $recipients->push($this->createdBy->email);
+        }
+
+        if ($recipients->isEmpty() && $this->client_organization_id) {
+            $fallbackOrg = User::where('client_organization_id', $this->client_organization_id)
+                ->where('role', '!=', 'admin')
+                ->where('is_verified', true)
+                ->pluck('email');
+            $recipients = $recipients->merge($fallbackOrg);
+        }
+
+        if ($recipients->isEmpty() && $this->createdBy?->email) {
+            $recipients->push($this->createdBy->email);
+        }
+
+        return $recipients->filter()->unique()->values();
+    }
 
     public function clientOrganization()
     {

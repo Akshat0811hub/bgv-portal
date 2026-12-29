@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Client;
 
+use App\Concerns\HandlesBulkCasesAndZip;
 use App\Concerns\StoresCaseDocuments;
 use App\Http\Controllers\Controller;
 use App\Mail\CandidateInviteMail;
@@ -15,17 +16,25 @@ use Illuminate\Support\Str;
 
 class CaseController extends Controller
 {
-    use StoresCaseDocuments;
+    use HandlesBulkCasesAndZip, StoresCaseDocuments;
 
     public function index(Request $request)
     {
         $user = auth()->user();
         $query = Cases::with('createdBy')->withCheckProgress()
             ->forClient($user)
+            ->orderByRaw("CASE WHEN priority = 'Urgent' THEN 0 ELSE 1 END")
             ->latest()->orderByDesc('id');
 
         if ($request->filled('status')) {
             $query->where('status', $request->status);
+        }
+        if ($request->filled('priority')) {
+            $query->where('priority', $request->priority);
+        }
+        if ($request->input('tat') === 'overdue') {
+            $query->where('status', 'not like', 'Completed%')
+                ->whereDate('case_start_date', '<', today()->subDays(7));
         }
         if ($request->filled('search')) {
             $s = $request->search;
@@ -70,6 +79,9 @@ class CaseController extends Controller
             'candidate_phone' => ['nullable', 'string', 'max:20', 'regex:/^[0-9\+\-\s\(\)]+$/'],
             'candidate_father_name' => 'nullable|string|max:150',
             'candidate_designation' => 'nullable|string|max:100',
+            'joining_date' => 'nullable|date',
+            'priority' => 'nullable|in:Normal,Urgent',
+            'tat_days' => 'nullable|integer|min:1|max:60',
             'mode' => 'required|in:send_link,admin_upload,self_upload',
             'checks' => 'required|array|min:1|max:25',
             'checks.*' => ['required', 'string', 'in:'.implode(',', $validCheckSlugs)],
@@ -125,6 +137,9 @@ class CaseController extends Controller
                 'candidate_father_name' => $data['candidate_father_name'] ?? null,
                 'candidate_designation' => $data['candidate_designation'] ?? null,
                 'case_start_date' => today(),
+                'joining_date' => $data['joining_date'] ?? null,
+                'priority' => $data['priority'] ?? 'Normal',
+                'tat_days' => (int) ($data['tat_days'] ?? 7),
             ]);
 
             foreach ($checkRows as $row) {
@@ -153,6 +168,100 @@ class CaseController extends Controller
 
         return redirect()->route('client.cases.show', $case)
             ->with('success', 'Case created successfully! Upload link is ready below. Click "Send Upload Link" to email it to the candidate.');
+    }
+
+    public function bulkStore(Request $request)
+    {
+        $activeChecks = Check::where('active', true)->get()->keyBy('slug');
+        $validSlugs = $activeChecks->keys()->toArray();
+
+        $data = $request->validate([
+            'bulk_csv' => 'required|file|max:2048|mimes:csv,txt',
+            'checks'   => 'required|array|min:1|max:25',
+            'checks.*' => ['required', 'string', 'in:'.implode(',', $validSlugs)],
+            'tat_days' => 'nullable|integer|min:1|max:60',
+        ]);
+
+        $rows = $this->parseBulkCaseCsv($request->file('bulk_csv'));
+        $user = auth()->user();
+        $organization = $user->clientOrganization;
+        $packageSlugs = is_array($organization?->package_checks) ? $organization->package_checks : [];
+        $hasPackage = count($packageSlugs) > 0 && (int) ($organization?->package_price_paise ?? 0) > 0;
+        $selectedSlugs = array_values(array_unique($data['checks']));
+        $usedPackage = $hasPackage && count(array_intersect($selectedSlugs, $packageSlugs)) > 0;
+        $packagePricePaise = $usedPackage ? (int) $organization->package_price_paise : 0;
+
+        $checkTemplate = [];
+        $additionalPricePaise = 0;
+        foreach ($selectedSlugs as $slug) {
+            $isAdditional = ! ($hasPackage && in_array($slug, $packageSlugs, true));
+            $pricePaise = $isAdditional ? (int) ($activeChecks[$slug]->standard_price_paise ?? 20000) : 0;
+            if ($isAdditional) {
+                $additionalPricePaise += $pricePaise;
+            }
+            $checkTemplate[] = ['check_type' => $slug, 'status' => 'Pending', 'is_additional' => $isAdditional, 'price_paise' => $pricePaise];
+        }
+        $gstPaise = (int) round(($packagePricePaise + $additionalPricePaise) * 0.18);
+        $totalPricePaise = $packagePricePaise + $additionalPricePaise + $gstPaise;
+        $tatDays = (int) ($data['tat_days'] ?? 7);
+
+        $created = 0;
+        foreach ($rows as $row) {
+            $case = DB::transaction(function () use ($row, $user, $checkTemplate, $packagePricePaise, $additionalPricePaise, $gstPaise, $totalPricePaise, $tatDays) {
+                $case = Cases::create([
+                    'case_number'            => Cases::generateCaseNumber(),
+                    'client_organization_id' => $user->client_organization_id,
+                    'created_by'             => $user->id,
+                    'status'                 => 'Pending',
+                    'package_price_paise'    => $packagePricePaise,
+                    'additional_price_paise' => $additionalPricePaise,
+                    'gst_paise'              => $gstPaise,
+                    'total_price_paise'      => $totalPricePaise,
+                    'candidate_name'         => $row['candidate_name'],
+                    'candidate_email'        => $row['candidate_email'],
+                    'candidate_phone'        => $row['candidate_phone'],
+                    'candidate_father_name'  => $row['candidate_father_name'],
+                    'case_start_date'        => today(),
+                    'joining_date'           => $row['joining_date'],
+                    'priority'               => $row['priority'],
+                    'tat_days'               => $tatDays,
+                ]);
+                foreach ($checkTemplate as $tpl) {
+                    $case->checks()->create($tpl);
+                }
+                $case->uploadToken()->create(['token' => Str::random(48), 'expires_at' => now()->addDays(7)]);
+
+                return $case;
+            }, attempts: 5);
+
+            \App\Models\MonthlyInvoice::recordCaseBill($case, autoApprove: false);
+            $created++;
+        }
+
+        return redirect()->route('client.cases.index')
+            ->with('success', "Bulk upload complete: {$created} " . Str::plural('case', $created) . ' created successfully.');
+    }
+
+    public function bulkDownload(Request $request)
+    {
+        $data = $request->validate([
+            'case_ids'   => 'required|array|min:1|max:15',
+            'case_ids.*' => 'integer|exists:cases,id',
+        ]);
+
+        $user = auth()->user();
+        $cases = Cases::whereIn('id', $data['case_ids'])
+            ->forClient($user)
+            ->orderBy('id')
+            ->get()
+            ->filter(fn ($c) => $user->canAccessCase($c))
+            ->values();
+
+        if ($cases->isEmpty()) {
+            return back()->with('error', 'Select at least one accessible case to download reports.');
+        }
+
+        return $this->streamBulkReportZip($cases);
     }
 
     public function show(Cases $case)

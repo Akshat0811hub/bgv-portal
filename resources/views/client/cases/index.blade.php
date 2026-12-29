@@ -16,28 +16,46 @@
         <form method="GET" class="flex flex-col sm:flex-row gap-3">
             <input type="text" name="search" value="{{ request('search') }}"
                    placeholder="Search by candidate name, case number, or email…" class="form-input flex-1">
-            <select name="status" class="form-select sm:w-52">
+            <select name="status" class="form-select sm:w-44">
                 <option value="">All Statuses</option>
                 @foreach(['Pending', 'In Progress', 'Insufficiency', 'Amber', 'On Hold', 'Completed - Green (Clear)', 'Completed - Discrepancy Found'] as $s)
                 <option value="{{ $s }}" @selected(request('status') === $s)>{{ $s }}</option>
                 @endforeach
             </select>
+            <select name="priority" class="form-select sm:w-36">
+                <option value="">All Priority</option>
+                <option value="Urgent" @selected(request('priority') === 'Urgent')>Urgent Only</option>
+                <option value="Normal" @selected(request('priority') === 'Normal')>Normal</option>
+            </select>
+            <select name="tat" class="form-select sm:w-36">
+                <option value="">All TAT</option>
+                <option value="overdue" @selected(request('tat') === 'overdue')>Overdue Only</option>
+            </select>
             <button type="submit" class="btn-primary">Filter</button>
-            @if(request()->hasAny(['search', 'status']))
+            @if(request()->hasAny(['search', 'status', 'priority', 'tat']))
             <a href="{{ route('client.cases.index') }}" class="btn-outline">Clear</a>
             @endif
         </form>
     </div>
 </div>
 
+<form id="client-bulk-zip-form" method="POST" action="{{ route('client.cases.bulk-report') }}" class="mb-3 flex items-center justify-between gap-3">
+    @csrf
+    <span class="text-xs text-slate-500">Select candidates below to download multiple PDF reports together as a ZIP file.</span>
+    <button type="submit" id="client-bulk-zip-btn" class="btn-teal btn-sm" disabled>
+        Download Selected PDFs (ZIP)
+    </button>
+</form>
+
 <div class="card">
     <div class="table-wrap border-0">
         <table class="data-table">
             <thead>
                 <tr>
+                    <th style="width:36px;"><input type="checkbox" id="client-select-all-cases" class="rounded text-[#0d9488]" title="Select all"></th>
                     <th>Case No.</th>
                     <th>Candidate</th>
-                    <th>Progress</th>
+                    <th>Progress &amp; TAT</th>
                     <th>Status</th>
                     <th>Initiated By</th>
                     <th>Created</th>
@@ -47,6 +65,7 @@
             <tbody>
                 @forelse($cases as $case)
                 <tr>
+                    <td><input type="checkbox" name="case_ids[]" value="{{ $case->id }}" form="client-bulk-zip-form" class="js-bulk-case rounded text-[#0d9488]"></td>
                     <td><a href="{{ route('client.cases.show', $case) }}" class="font-mono text-xs font-bold text-[#0f2044] hover:text-[#0d9488] transition-colors">{{ $case->case_number }}</a></td>
                     <td>
                         <div class="font-semibold text-[#1e293b]">{{ $case->candidate_name }}</div>
@@ -54,6 +73,7 @@
                     </td>
                     <td>
                         <x-dashboard-check-progress :total="$case->checks_count" :completed="$case->completed_checks_count" />
+                        <div class="mt-1"><x-case-tat-badge :case="$case" /></div>
                     </td>
                     <td><x-status-badge :status="$case->status" /></td>
                     <td class="text-xs text-[#64748b]">{{ $case->createdBy->name ?? '—' }}</td>
@@ -87,5 +107,25 @@
     <div class="px-6 py-4 border-t border-[#e2e8f0]">{{ $cases->links() }}</div>
     @endif
 </div>
+
+<script>
+(function () {
+    var all = document.getElementById('client-select-all-cases');
+    var btn = document.getElementById('client-bulk-zip-btn');
+    function sync() {
+        var boxes = document.querySelectorAll('.js-bulk-case');
+        var n = Array.from(boxes).filter(function (b) { return b.checked; }).length;
+        if (btn) {
+            btn.disabled = n === 0;
+            btn.textContent = n > 0 ? 'Download ' + n + ' Selected PDF' + (n > 1 ? 's' : '') + ' (ZIP)' : 'Download Selected PDFs (ZIP)';
+        }
+    }
+    if (all) all.addEventListener('change', function () {
+        document.querySelectorAll('.js-bulk-case').forEach(function (b) { b.checked = all.checked; });
+        sync();
+    });
+    document.querySelectorAll('.js-bulk-case').forEach(function (b) { b.addEventListener('change', sync); });
+})();
+</script>
 
 </x-layouts.app>
