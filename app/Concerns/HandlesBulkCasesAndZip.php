@@ -33,6 +33,8 @@ trait HandlesBulkCasesAndZip
         string $statusMode,
         bool $autoApproveBill,
     ): array {
+        Cases::ensureSchemaColumns();
+
         $activeChecks = Check::where('active', true)->get()->keyBy('slug');
         $validSlugs = $activeChecks->keys()->toArray();
         $manualSlugs = array_values(array_intersect(array_unique($manualCheckSlugs), $validSlugs));
@@ -97,7 +99,9 @@ trait HandlesBulkCasesAndZip
                 }
 
                 $isDone = in_array($meta['status'], Cases::COMPLETED_CHECK_STATUSES, true);
-                $completedAt = $isDone ? ($row['report_closed_date'] ?: now()) : null;
+                $completedAt = $isDone
+                    ? (! empty($row['report_closed_date']) ? \Illuminate\Support\Carbon::parse($row['report_closed_date'])->endOfDay() : now())
+                    : null;
 
                 $checkPayloads[] = [
                     'check_type'    => $slug,

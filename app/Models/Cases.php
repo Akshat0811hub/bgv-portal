@@ -32,6 +32,49 @@ class Cases extends Model
         'total_price_paise'      => 'integer',
     ];
 
+    protected static bool $schemaChecked = false;
+
+    /**
+     * Auto-ensure recent columns exist on cases & case_checks so Git deploys
+     * never 500 even if `php artisan migrate --force` wasn't run manually via SSH.
+     */
+    public static function ensureSchemaColumns(): void
+    {
+        if (self::$schemaChecked) {
+            return;
+        }
+        self::$schemaChecked = true;
+
+        try {
+            if (\Illuminate\Support\Facades\Schema::hasTable('cases')) {
+                if (! \Illuminate\Support\Facades\Schema::hasColumn('cases', 'joining_date')) {
+                    \Illuminate\Support\Facades\Schema::table('cases', function (\Illuminate\Database\Schema\Blueprint $table) {
+                        $table->date('joining_date')->nullable();
+                        $table->string('priority', 20)->default('Normal')->index();
+                        $table->unsignedSmallInteger('tat_days')->default(7);
+                        $table->string('tracking_token', 64)->nullable()->unique();
+                    });
+                }
+                if (! \Illuminate\Support\Facades\Schema::hasColumn('cases', 'package_price_paise')) {
+                    \Illuminate\Support\Facades\Schema::table('cases', function (\Illuminate\Database\Schema\Blueprint $table) {
+                        $table->unsignedBigInteger('package_price_paise')->default(0);
+                        $table->unsignedBigInteger('additional_price_paise')->default(0);
+                        $table->unsignedBigInteger('gst_paise')->default(0);
+                        $table->unsignedBigInteger('total_price_paise')->default(0);
+                    });
+                }
+            }
+            if (\Illuminate\Support\Facades\Schema::hasTable('case_checks') && ! \Illuminate\Support\Facades\Schema::hasColumn('case_checks', 'is_additional')) {
+                \Illuminate\Support\Facades\Schema::table('case_checks', function (\Illuminate\Database\Schema\Blueprint $table) {
+                    $table->boolean('is_additional')->default(false);
+                    $table->unsignedBigInteger('price_paise')->default(0);
+                });
+            }
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Cases::ensureSchemaColumns skipped: ' . $e->getMessage());
+        }
+    }
+
     protected static function booted(): void
     {
         static::creating(function (self $case) {

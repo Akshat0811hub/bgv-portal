@@ -20,6 +20,7 @@ class CaseController extends Controller
 
     public function index(Request $request)
     {
+        Cases::ensureSchemaColumns();
         $user = auth()->user();
         $query = Cases::with('createdBy')->withCheckProgress()
             ->forClient($user)
@@ -70,6 +71,7 @@ class CaseController extends Controller
 
     public function store(Request $request)
     {
+        Cases::ensureSchemaColumns();
         $activeChecks = Check::where('active', true)->get()->keyBy('slug');
         $validCheckSlugs = $activeChecks->keys()->toArray();
 
@@ -182,16 +184,26 @@ class CaseController extends Controller
             'status_mode' => 'nullable|in:from_sheet,pending',
         ]);
 
-        $user = auth()->user();
-        $result = $this->importBulkCasesFromFile(
-            file: $request->file('bulk_csv'),
-            organization: $user->clientOrganization,
-            createdByUserId: (int) $user->id,
-            manualCheckSlugs: (array) ($data['checks'] ?? []),
-            tatDays: (int) ($data['tat_days'] ?? 7),
-            statusMode: (string) ($data['status_mode'] ?? 'from_sheet'),
-            autoApproveBill: false,
-        );
+        try {
+            $user = auth()->user();
+            $result = $this->importBulkCasesFromFile(
+                file: $request->file('bulk_csv'),
+                organization: $user->clientOrganization,
+                createdByUserId: (int) $user->id,
+                manualCheckSlugs: (array) ($data['checks'] ?? []),
+                tatDays: (int) ($data['tat_days'] ?? 7),
+                statusMode: (string) ($data['status_mode'] ?? 'from_sheet'),
+                autoApproveBill: false,
+            );
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            throw $e;
+        } catch (\Throwable $e) {
+            Log::error('Client bulk Excel import failed: ' . $e->getMessage(), ['exception' => $e]);
+
+            return back()->withInput()->withErrors([
+                'bulk_csv' => 'Import failed: ' . $e->getMessage(),
+            ]);
+        }
 
         $detectedNote = ! empty($result['detected_checks'])
             ? ' Auto-detected checks from sheet: ' . implode(', ', array_map(fn ($s) => ucwords(str_replace('_', ' ', $s)), $result['detected_checks'])) . '.'

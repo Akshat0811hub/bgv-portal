@@ -150,16 +150,20 @@ class RecruiterProductivityTest extends TestCase
             $upload = new UploadedFile($xlsxPath, 'Book1.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', null, true);
 
             $response = $this->actingAs($admin)->post(route('admin.cases.bulk'), [
-                'bulk_csv'    => $upload,
-                'status_mode' => 'from_sheet',
-                'tat_days'    => 7,
+                'new_organization_name' => 'BetaCura Health Pvt Ltd',
+                'bulk_csv'              => $upload,
+                'status_mode'           => 'from_sheet',
+                'tat_days'              => 7,
             ]);
 
             $response->assertRedirect(route('admin.cases.index'));
             $response->assertSessionHas('success');
 
+            $createdOrg = ClientOrganization::where('name', 'BetaCura Health Pvt Ltd')->firstOrFail();
+
             // Row 1: N Ramesh -> Done + Report Shared, CRC = NA (skipped!)
             $ramesh = Cases::where('candidate_name', 'N Ramesh')->with('checks')->firstOrFail();
+            $this->assertSame($createdOrg->id, $ramesh->client_organization_id);
             $this->assertSame('Completed - Green (Clear)', $ramesh->status);
             $this->assertSame('2026-09-25', $ramesh->case_start_date->toDateString());
             $this->assertSame('2026-09-29', $ramesh->report_closed_date->toDateString());

@@ -23,6 +23,7 @@ class CaseController extends Controller
 
     public function index(Request $request)
     {
+        Cases::ensureSchemaColumns();
         $query = Cases::with('clientOrganization')->withCheckProgress()
             ->orderByRaw("CASE WHEN priority = 'Urgent' THEN 0 ELSE 1 END")
             ->latest()->orderByDesc('id');
@@ -67,6 +68,7 @@ class CaseController extends Controller
 
     public function store(Request $request)
     {
+        Cases::ensureSchemaColumns();
         $activeChecks = Check::where('active', true)->get()->keyBy('slug');
         $validCheckSlugs = $activeChecks->keys()->toArray();
 
@@ -175,6 +177,7 @@ class CaseController extends Controller
 
         $data = $request->validate([
             'client_organization_id' => 'nullable|exists:client_organizations,id',
+            'new_organization_name'  => 'nullable|string|max:150',
             'bulk_csv'               => 'required|file|max:5120',
             'checks'                 => 'nullable|array|max:25',
             'checks.*'               => ['string', 'in:'.implode(',', $validSlugs)],
@@ -182,26 +185,45 @@ class CaseController extends Controller
             'status_mode'            => 'nullable|in:from_sheet,pending',
         ]);
 
-        $organization = ! empty($data['client_organization_id'])
-            ? ClientOrganization::find($data['client_organization_id'])
-            : null;
+        try {
+            $organization = null;
+            $newOrgName = trim((string) ($data['new_organization_name'] ?? ''));
+            if ($newOrgName !== '') {
+                $organization = ClientOrganization::whereRaw('LOWER(name) = ?', [strtolower($newOrgName)])->first()
+                    ?? ClientOrganization::create([
+                        'name'      => $newOrgName,
+                        'is_active' => true,
+                    ]);
+            } elseif (! empty($data['client_organization_id'])) {
+                $organization = ClientOrganization::find($data['client_organization_id']);
+            }
 
-        $result = $this->importBulkCasesFromFile(
-            file: $request->file('bulk_csv'),
-            organization: $organization,
-            createdByUserId: (int) auth()->id(),
-            manualCheckSlugs: (array) ($data['checks'] ?? []),
-            tatDays: (int) ($data['tat_days'] ?? 7),
-            statusMode: (string) ($data['status_mode'] ?? 'from_sheet'),
-            autoApproveBill: true,
-        );
+            $result = $this->importBulkCasesFromFile(
+                file: $request->file('bulk_csv'),
+                organization: $organization,
+                createdByUserId: (int) auth()->id(),
+                manualCheckSlugs: (array) ($data['checks'] ?? []),
+                tatDays: (int) ($data['tat_days'] ?? 7),
+                statusMode: (string) ($data['status_mode'] ?? 'from_sheet'),
+                autoApproveBill: true,
+            );
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            throw $e;
+        } catch (\Throwable $e) {
+            Log::error('Admin bulk Excel import failed: ' . $e->getMessage(), ['exception' => $e]);
 
+            return back()->withInput()->withErrors([
+                'bulk_csv' => 'Import failed: ' . $e->getMessage(),
+            ]);
+        }
+
+        $orgNote = $organization ? " for {$organization->name}" : '';
         $detectedNote = ! empty($result['detected_checks'])
             ? ' Auto-detected checks from sheet: ' . implode(', ', array_map(fn ($s) => ucwords(str_replace('_', ' ', $s)), $result['detected_checks'])) . '.'
             : '';
 
         return redirect()->route('admin.cases.index')
-            ->with('success', "Smart Excel/CSV import complete: {$result['created']} " . Str::plural('case', $result['created']) . ' created.' . $detectedNote);
+            ->with('success', "Smart Excel/CSV import complete: {$result['created']} " . Str::plural('case', $result['created']) . " created{$orgNote}." . $detectedNote);
     }
 
     public function bulkDownload(Request $request)

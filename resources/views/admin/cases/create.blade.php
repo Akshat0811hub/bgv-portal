@@ -28,15 +28,19 @@
         </summary>
         <form method="POST" action="{{ route('admin.cases.bulk') }}" enctype="multipart/form-data" class="card-body space-y-4">
             @csrf
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 <div>
-                    <label class="form-label">Client Organization <span class="text-xs text-slate-400 font-normal">(Optional)</span></label>
+                    <label class="form-label">Existing Organization <span class="text-xs text-slate-400 font-normal">(Optional)</span></label>
                     <select name="client_organization_id" class="form-select">
-                        <option value="">Select organization…</option>
+                        <option value="">Select existing organization…</option>
                         @foreach($organizations as $org)
-                            <option value="{{ $org->id }}">{{ $org->name }}</option>
+                            <option value="{{ $org->id }}" @selected(old('client_organization_id') == $org->id)>{{ $org->name }}</option>
                         @endforeach
                     </select>
+                </div>
+                <div>
+                    <label class="form-label">Or Create New Organization <span class="text-xs text-slate-400 font-normal">(Type any name)</span></label>
+                    <input type="text" name="new_organization_name" value="{{ old('new_organization_name') }}" placeholder="e.g. BetaCura Pvt Ltd" class="form-input">
                 </div>
                 <div>
                     <label class="form-label">Excel (.xlsx) or CSV File <span class="text-red-500">*</span></label>
