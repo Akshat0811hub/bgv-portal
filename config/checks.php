@@ -197,6 +197,16 @@ return [
         ],
     ],
 
+    'Bank Verification' => [
+        '_self' => [
+            ['name' => 'accountHolderName',   'label' => 'Account Holder Name'],
+            ['name' => 'accountNumber',       'label' => 'Bank Account Number'],
+            ['name' => 'ifscCode',            'label' => 'IFSC Code'],
+            ['name' => 'bankName',            'label' => 'Bank Name'],
+            ['name' => '_file',               'label' => 'Upload Cancelled Cheque / Bank Proof', 'type' => 'file'],
+        ],
+    ],
+
     'Other Documents' => [
         '_self' => [
             ['name' => 'otherVerification',   'label' => 'Specify which verification is requested',

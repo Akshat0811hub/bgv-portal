@@ -97,17 +97,24 @@ class Cases extends Model
                     $table->timestamps();
                 });
             }
-            if (\Illuminate\Support\Facades\Schema::hasTable('checks') && ! Check::where('slug', 'vendor_verification')->exists()) {
-                $attrs = [
-                    'name'   => 'Vendor Verification',
-                    'slug'   => 'vendor_verification',
-                    'schema' => config('checks.Vendor Verification', []),
-                    'active' => true,
-                ];
-                if (\Illuminate\Support\Facades\Schema::hasColumn('checks', 'standard_price_paise')) {
-                    $attrs['standard_price_paise'] = 50000;
+            if (\Illuminate\Support\Facades\Schema::hasTable('checks')) {
+                foreach ([
+                    'vendor_verification' => ['name' => 'Vendor Verification', 'price' => 50000],
+                    'bank_verification'   => ['name' => 'Bank Verification', 'price' => 15000],
+                ] as $slug => $meta) {
+                    if (! Check::where('slug', $slug)->exists()) {
+                        $attrs = [
+                            'name'   => $meta['name'],
+                            'slug'   => $slug,
+                            'schema' => config('checks.' . $meta['name'], []),
+                            'active' => true,
+                        ];
+                        if (\Illuminate\Support\Facades\Schema::hasColumn('checks', 'standard_price_paise')) {
+                            $attrs['standard_price_paise'] = $meta['price'];
+                        }
+                        Check::create($attrs);
+                    }
                 }
-                Check::create($attrs);
             }
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::warning('Cases::ensureSchemaColumns skipped: ' . $e->getMessage());

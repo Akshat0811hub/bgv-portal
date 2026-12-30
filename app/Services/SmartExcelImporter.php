@@ -388,6 +388,21 @@ class SmartExcelImporter
             return $data;
         }
 
+        if ($slug === 'bank_verification') {
+            $cleanedNum = $this->cleanNumericId($cellVal);
+            $accNum = preg_match('/^\d{9,18}$/', $cleanedNum) ? $cleanedNum : null;
+            $ifsc = preg_match('/^[A-Z]{4}0[A-Z0-9]{6}$/', strtoupper(trim($cellVal))) ? strtoupper(trim($cellVal)) : null;
+            $self = array_filter([
+                'accountHolderName' => $ctx['name'] ?? null,
+                'accountNumber'     => $accNum,
+                'ifscCode'          => $ifsc,
+            ], fn ($v) => $v !== null && $v !== '');
+            if (! empty($self)) {
+                $data['_self'] = $self;
+            }
+            return $data;
+        }
+
         if ($slug === 'drug_panel_tests') {
             $self = array_filter([
                 'candidateName' => $ctx['name'] ?? null,
@@ -496,6 +511,12 @@ class SmartExcelImporter
             }
         }
 
+        if ($slug === 'bank_verification') {
+            if (preg_match('/^\d{9,18}$/', $this->cleanNumericId($cellVal)) || preg_match('/^[a-z]{4}0[a-z0-9]{6}$/', $v)) {
+                return true;
+            }
+        }
+
         return false;
     }
 
@@ -559,6 +580,11 @@ class SmartExcelImporter
 
         // GSTIN or Vendor / Company Name inside Vendor Verification column
         if ($slug === 'vendor_verification' && (preg_match('/^[0-9]{2}[a-z]{5}[0-9]{4}[a-z][1-9a-z]z[0-9a-z]$/', $v) || preg_match('/[a-z]{2,}/', $v))) {
+            return true;
+        }
+
+        // Bank account number or IFSC inside Bank Verification column
+        if ($slug === 'bank_verification' && (preg_match('/^\d{9,18}$/', $this->cleanNumericId($cellVal)) || preg_match('/^[a-z]{4}0[a-z0-9]{6}$/', $v))) {
             return true;
         }
 
@@ -802,6 +828,13 @@ class SmartExcelImporter
         if (preg_match('/\b(vendor|supplier)\s*(verif|verfi|check|bgv|audit|due|kyc|screen)\b/', $h)) {
             if ($has('vendor_verification')) {
                 return ['slug' => 'vendor_verification', 'mode' => null];
+            }
+        }
+
+        // Bank Verification (typo-tolerant: Bank Verification, Bank Check, Bank Account, Penny Drop, IFSC)
+        if (preg_match('/\b(bank\s*(verif|verfi|check|account|acct|acc|detail|kyc)|penny\s*drop)\b/', $h)) {
+            if ($has('bank_verification')) {
+                return ['slug' => 'bank_verification', 'mode' => null];
             }
         }
 
