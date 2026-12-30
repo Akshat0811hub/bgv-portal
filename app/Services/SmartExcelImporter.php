@@ -140,7 +140,7 @@ class SmartExcelImporter
             $priority = str_contains($prioRaw, 'urgent') || str_contains($prioRaw, 'high') ? 'Urgent' : 'Normal';
             $overallStatusRaw = isset($columnMap['status']) ? $this->cleanText($rawRow[$columnMap['status']] ?? '') : '';
             $remark = isset($columnMap['remark']) ? $this->cleanMultiline($rawRow[$columnMap['remark']] ?? '') : '';
-            $aadhaarVal = isset($columnMap['aadhaar_value']) ? $this->cleanText($rawRow[$columnMap['aadhaar_value']] ?? '') : '';
+            $aadhaarVal = isset($columnMap['aadhaar_value']) ? $this->cleanNumericId($rawRow[$columnMap['aadhaar_value']] ?? '') : '';
             $panVal = isset($columnMap['pan_value']) ? strtoupper($this->cleanText($rawRow[$columnMap['pan_value']] ?? '')) : '';
 
             // Check whether ANY check column in this row has a non-blank value
@@ -266,9 +266,18 @@ class SmartExcelImporter
         }
 
         if ($slug === 'aadhaar_card') {
-            $num = $ctx['aadhaar'] ?: (preg_match('/^\d{12}$/', preg_replace('/\s+/', '', $cellVal)) ? preg_replace('/\s+/', '', $cellVal) : '');
+            $cleanedCell = $this->cleanNumericId($cellVal);
+            $num = $ctx['aadhaar'] ?: (preg_match('/^\d{12}$/', $cleanedCell) ? $cleanedCell : '');
             if ($num !== '') {
                 $data['_self'] = ['aadhaar_number' => $num];
+            }
+            return $data;
+        }
+
+        if ($slug === 'uan') {
+            $cleanedCell = $this->cleanNumericId($cellVal);
+            if (preg_match('/^\d{12}$/', $cleanedCell)) {
+                $data['_self'] = ['uan' => $cleanedCell];
             }
             return $data;
         }
@@ -412,8 +421,8 @@ class SmartExcelImporter
             return true;
         }
 
-        // Valid Aadhaar number directly inside Aadhaar column
-        if ($slug === 'aadhaar_card' && preg_match('/^\d{12}$/', preg_replace('/[\s\-]+/', '', $v))) {
+        // Valid Aadhaar number directly inside Aadhaar column (handles .00 / spaces / dashes)
+        if ($slug === 'aadhaar_card' && preg_match('/^\d{12}$/', $this->cleanNumericId($cellVal))) {
             return true;
         }
 
@@ -422,8 +431,13 @@ class SmartExcelImporter
             return true;
         }
 
-        // Valid 12-digit UAN directly inside UAN column
-        if ($slug === 'uan' && preg_match('/^\d{12}$/', preg_replace('/[\s\-]+/', '', $v))) {
+        // Valid 12-digit UAN directly inside UAN column (handles .00)
+        if ($slug === 'uan' && preg_match('/^\d{12}$/', $this->cleanNumericId($cellVal))) {
+            return true;
+        }
+
+        // Numeric reference / receipt / ID number inside Police Verification column (handles .00)
+        if ($slug === 'police_verification' && preg_match('/^\d{4,20}$/', $this->cleanNumericId($cellVal))) {
             return true;
         }
 
@@ -815,6 +829,8 @@ class SmartExcelImporter
                         $raw = (string) ($c->v ?? '');
                         if ($raw !== '' && is_numeric($raw) && in_array($styleIdx, $dateStyleIndexes, true)) {
                             $val = $this->excelSerialToDateString((float) $raw) ?: $raw;
+                        } elseif ($raw !== '' && preg_match('/^\d+\.0+$/', $raw)) {
+                            $val = preg_replace('/\.0+$/', '', $raw);
                         } else {
                             $val = $raw;
                         }
@@ -971,11 +987,33 @@ class SmartExcelImporter
 
     protected function cleanPhone(mixed $raw): string
     {
+        return $this->cleanNumericId($raw);
+    }
+
+    /**
+     * Strip Excel trailing decimals like ".00" or ".0", scientific notation,
+     * and spaces/hyphens from numeric IDs (Aadhaar, Phone, UAN, Police ref no.).
+     */
+    protected function cleanNumericId(mixed $raw): string
+    {
         $s = trim((string) $raw);
-        // Handle Excel numeric scientific notation or trailing .0
-        if (is_numeric($s) && str_contains($s, '.')) {
-            $s = number_format((float) $s, 0, '', '');
+        if ($s === '') {
+            return '';
         }
-        return preg_replace('/\s+/', '', $s);
+
+        // Remove spaces/dashes around digits while keeping leading + for phone numbers
+        $compact = preg_replace('/[\s\-]+/', '', $s);
+
+        // Strip trailing ".00", ".0", etc. without float precision loss
+        if (preg_match('/^\+?\d+\.0+$/', $compact)) {
+            return preg_replace('/\.0+$/', '', $compact);
+        }
+
+        // Handle Excel scientific notation like "1.23456789012E+11"
+        if (preg_match('/^\d+(?:\.\d+)?[eE]\+?\d+$/', $compact)) {
+            return number_format((float) $compact, 0, '', '');
+        }
+
+        return $compact;
     }
 }

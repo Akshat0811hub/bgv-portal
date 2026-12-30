@@ -242,11 +242,11 @@ class RecruiterProductivityTest extends TestCase
             @unlink($allNaPath);
         }
 
-        // Case 3: Blank cell when another check IS filled => skipped cleanly (only filled non-NA checks attached)
+        // Case 3: Blank cell when another check IS filled => skipped cleanly + .00 stripped from Aadhaar/Phone/Police
         $selectivePath = $this->createMinimalXlsx([
-            ['Name', 'Contact', 'Physical Address Verification', 'CRC', 'PAN'],
-            ['Candidate A', '9999999991', 'Done', 'NA', ''],
-            ['Candidate B', '9999999992', '', 'Pending', 'Not Applicable'],
+            ['Name', 'Contact', 'Physical Address Verification', 'CRC', 'PAN', 'Aadhaar Card', 'Police Verification'],
+            ['Candidate A', '9999999991.00', 'Done', 'NA', '', '123456789012.00', '456789.00'],
+            ['Candidate B', '9999999992.00', '', 'Pending', 'Not Applicable', 'NA', 'NA'],
         ]);
 
         try {
@@ -258,9 +258,12 @@ class RecruiterProductivityTest extends TestCase
             ])->assertRedirect(route('admin.cases.index'))->assertSessionHas('success');
 
             $candA = Cases::where('candidate_name', 'Candidate A')->with('checks')->firstOrFail();
-            $this->assertSame(['address_verification'], $candA->checks->pluck('check_type')->all());
+            $this->assertSame('9999999991', $candA->candidate_phone);
+            $this->assertEqualsCanonicalizing(['address_verification', 'aadhaar_card', 'police_verification'], $candA->checks->pluck('check_type')->all());
+            $this->assertSame('123456789012', $candA->checks->firstWhere('check_type', 'aadhaar_card')->form_data['_self']['aadhaar_number'] ?? null);
 
             $candB = Cases::where('candidate_name', 'Candidate B')->with('checks')->firstOrFail();
+            $this->assertSame('9999999992', $candB->candidate_phone);
             $this->assertSame(['court_record_check'], $candB->checks->pluck('check_type')->all());
         } finally {
             @unlink($selectivePath);
