@@ -11,6 +11,7 @@ use App\Models\CaseCheck;
 use App\Models\Cases;
 use App\Models\Check;
 use App\Models\ClientOrganization;
+use App\Models\ExcelImportBatch;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -53,17 +54,28 @@ class CaseController extends Controller
 
         $cases = $query->paginate(15)->withQueryString();
         $organizations = ClientOrganization::orderBy('name')->get();
+        $importBatches = ExcelImportBatch::with(['clientOrganization', 'importedBy'])
+            ->withCount('cases')
+            ->latest()
+            ->limit(15)
+            ->get();
 
-        return view('admin.cases.index', compact('cases', 'organizations'));
+        return view('admin.cases.index', compact('cases', 'organizations', 'importBatches'));
     }
 
     public function create()
     {
+        Cases::ensureSchemaColumns();
         $checks = Check::where('active', true)->get();
         $organizations = ClientOrganization::orderBy('name')->get();
         $schemas = $checks->mapWithKeys(fn ($c) => [$c->slug => $c->schema ?? []]);
+        $importBatches = ExcelImportBatch::with(['clientOrganization', 'importedBy'])
+            ->withCount('cases')
+            ->latest()
+            ->limit(10)
+            ->get();
 
-        return view('admin.cases.create', compact('checks', 'organizations', 'schemas'));
+        return view('admin.cases.create', compact('checks', 'organizations', 'schemas', 'importBatches'));
     }
 
     public function store(Request $request)
@@ -239,6 +251,48 @@ class CaseController extends Controller
         }
 
         return $this->streamBulkReportZip($cases);
+    }
+
+    public function bulkDestroy(Request $request)
+    {
+        $data = $request->validate([
+            'case_ids'   => 'required|array|min:1|max:200',
+            'case_ids.*' => 'integer|exists:cases,id',
+        ]);
+
+        $cases = Cases::whereIn('id', $data['case_ids'])->get();
+        $count = $cases->count();
+
+        DB::transaction(function () use ($cases) {
+            foreach ($cases as $case) {
+                $case->documents()->delete();
+                $case->checks()->delete();
+                $case->uploadToken()->delete();
+                $case->delete();
+            }
+        });
+
+        return back()->with('success', "Deleted {$count} selected " . Str::plural('case', $count) . ' permanently.');
+    }
+
+    public function destroyImportBatch(ExcelImportBatch $batch)
+    {
+        $fileName = $batch->file_name;
+        $deletedCount = 0;
+
+        DB::transaction(function () use ($batch, &$deletedCount) {
+            $cases = $batch->cases()->get();
+            $deletedCount = $cases->count();
+            foreach ($cases as $case) {
+                $case->documents()->delete();
+                $case->checks()->delete();
+                $case->uploadToken()->delete();
+                $case->delete();
+            }
+            $batch->delete();
+        });
+
+        return back()->with('success', "Deleted Excel import '{$fileName}' along with {$deletedCount} " . Str::plural('case', $deletedCount) . '.');
     }
 
     public function emailReport(Cases $case)

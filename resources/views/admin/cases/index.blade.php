@@ -49,12 +49,70 @@
     </div>
 </div>
 
-<form id="admin-bulk-zip-form" method="POST" action="{{ route('admin.cases.bulk-report') }}" class="mb-3 flex items-center justify-between gap-3">
+@if(isset($importBatches) && $importBatches->isNotEmpty())
+<details class="card mb-5">
+    <summary class="card-header cursor-pointer flex flex-wrap items-center justify-between gap-2">
+        <div>
+            <span class="font-semibold text-[#0f2044]">Excel Import History ({{ $importBatches->count() }})</span>
+            <span class="text-xs text-[#64748b] block mt-0.5">View uploaded Excel / CSV sheets and delete an entire batch of cases in 1 click</span>
+        </div>
+        <span class="btn-outline btn-sm">View History ▼</span>
+    </summary>
+    <div class="table-wrap border-0">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>File Name</th>
+                    <th>Organization</th>
+                    <th>Cases</th>
+                    <th>Checks</th>
+                    <th>Uploaded</th>
+                    <th class="text-right">Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach($importBatches as $batch)
+                <tr>
+                    <td class="font-semibold text-sm text-[#0f2044]">{{ $batch->file_name }}</td>
+                    <td class="text-sm text-[#475569]">{{ $batch->clientOrganization->name ?? '—' }}</td>
+                    <td class="text-sm font-semibold text-[#0f2044]">{{ $batch->cases_count }}</td>
+                    <td class="text-xs text-[#64748b]">
+                        {{ collect($batch->detected_checks ?? [])->map(fn ($s) => ucwords(str_replace('_', ' ', $s)))->implode(', ') ?: '—' }}
+                    </td>
+                    <td class="text-xs text-[#64748b] whitespace-nowrap">{{ $batch->created_at->format('d M Y, h:i A') }}</td>
+                    <td class="text-right">
+                        <form method="POST" action="{{ route('admin.cases.batches.destroy', $batch) }}"
+                              onsubmit="return confirm('Delete Excel import {{ addslashes($batch->file_name) }} and all {{ $batch->cases_count }} associated cases permanently?');">
+                            @csrf @method('DELETE')
+                            <button type="submit"
+                                    style="background:#fef2f2;color:#dc2626;border:1px solid #fecaca;padding:6px 12px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;">
+                                Delete Batch ({{ $batch->cases_count }})
+                            </button>
+                        </form>
+                    </td>
+                </tr>
+                @endforeach
+            </tbody>
+        </table>
+    </div>
+</details>
+@endif
+
+<form id="admin-bulk-zip-form" method="POST" action="{{ route('admin.cases.bulk-report') }}" class="mb-3 flex flex-wrap items-center justify-between gap-3">
     @csrf
-    <span class="text-xs text-slate-500">Select cases below to download multiple PDF reports together as a ZIP file.</span>
-    <button type="submit" id="admin-bulk-zip-btn" class="btn-teal btn-sm" disabled>
-        Download Selected PDFs (ZIP)
-    </button>
+    <span class="text-xs text-slate-500">Select cases below to download multiple PDF reports as a ZIP or bulk-delete selected cases.</span>
+    <div class="flex items-center gap-2">
+        <button type="submit" id="admin-bulk-zip-btn" class="btn-teal btn-sm" disabled>
+            Download Selected PDFs (ZIP)
+        </button>
+        <button type="submit" id="admin-bulk-del-btn"
+                formaction="{{ route('admin.cases.bulk-delete') }}"
+                onclick="return confirm('Permanently delete all selected cases, their checks, and uploaded documents?');"
+                style="background:#fef2f2;color:#dc2626;border:1px solid #fecaca;padding:7px 14px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;"
+                disabled>
+            Delete Selected Cases
+        </button>
+    </div>
 </form>
 
 <div class="card">
@@ -135,6 +193,7 @@
 (function () {
     var all = document.getElementById('admin-select-all-cases');
     var btn = document.getElementById('admin-bulk-zip-btn');
+    var delBtn = document.getElementById('admin-bulk-del-btn');
     function sync() {
         var boxes = document.querySelectorAll('.js-bulk-case');
         var n = Array.from(boxes).filter(function (b) { return b.checked; }).length;
@@ -142,7 +201,13 @@
             btn.disabled = n === 0;
             btn.textContent = n > 0 ? 'Download ' + n + ' Selected PDF' + (n > 1 ? 's' : '') + ' (ZIP)' : 'Download Selected PDFs (ZIP)';
         }
+        if (delBtn) {
+            delBtn.disabled = n === 0;
+            delBtn.style.opacity = n === 0 ? '0.5' : '1';
+            delBtn.textContent = n > 0 ? 'Delete ' + n + ' Selected Case' + (n > 1 ? 's' : '') : 'Delete Selected Cases';
+        }
     }
+    sync();
     if (all) all.addEventListener('change', function () {
         document.querySelectorAll('.js-bulk-case').forEach(function (b) { b.checked = all.checked; });
         sync();

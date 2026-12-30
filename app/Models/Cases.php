@@ -13,7 +13,7 @@ class Cases extends Model
     protected $table = 'cases';
 
     protected $fillable = [
-        'case_number', 'client_organization_id', 'created_by', 'status',
+        'case_number', 'client_organization_id', 'created_by', 'import_batch_id', 'status',
         'package_price_paise', 'additional_price_paise', 'gst_paise', 'total_price_paise',
         'candidate_name', 'candidate_email', 'candidate_phone',
         'candidate_father_name', 'candidate_designation',
@@ -68,6 +68,23 @@ class Cases extends Model
                 \Illuminate\Support\Facades\Schema::table('case_checks', function (\Illuminate\Database\Schema\Blueprint $table) {
                     $table->boolean('is_additional')->default(false);
                     $table->unsignedBigInteger('price_paise')->default(0);
+                });
+            }
+            if (! \Illuminate\Support\Facades\Schema::hasTable('excel_import_batches')) {
+                \Illuminate\Support\Facades\Schema::create('excel_import_batches', function (\Illuminate\Database\Schema\Blueprint $table) {
+                    $table->id();
+                    $table->string('file_name', 255);
+                    $table->string('sheet_name', 120)->nullable();
+                    $table->unsignedBigInteger('client_organization_id')->nullable()->index();
+                    $table->unsignedBigInteger('imported_by')->nullable()->index();
+                    $table->unsignedInteger('cases_count')->default(0);
+                    $table->json('detected_checks')->nullable();
+                    $table->timestamps();
+                });
+            }
+            if (\Illuminate\Support\Facades\Schema::hasTable('cases') && ! \Illuminate\Support\Facades\Schema::hasColumn('cases', 'import_batch_id')) {
+                \Illuminate\Support\Facades\Schema::table('cases', function (\Illuminate\Database\Schema\Blueprint $table) {
+                    $table->unsignedBigInteger('import_batch_id')->nullable()->index();
                 });
             }
         } catch (\Throwable $e) {
@@ -186,6 +203,11 @@ class Cases extends Model
     public function clientOrganization()
     {
         return $this->belongsTo(ClientOrganization::class);
+    }
+
+    public function importBatch()
+    {
+        return $this->belongsTo(ExcelImportBatch::class, 'import_batch_id');
     }
 
     public function scopeForClient(Builder $query, User $user): Builder

@@ -299,6 +299,25 @@ class RecruiterProductivityTest extends TestCase
             $abhishek = Cases::where('candidate_name', 'Abhishek Kumar')->with('checks')->firstOrFail();
             $this->assertSame(['police_verification'], $abhishek->checks->pluck('check_type')->all());
             $this->assertSame('2002-06-12', $abhishek->checks->first()->form_data['_self']['dob'] ?? null);
+
+            // Verify Excel Import History batch was recorded & 1-click batch delete removes all 3 cases
+            $batch = \App\Models\ExcelImportBatch::where('file_name', 'pestshields.xlsx')->firstOrFail();
+            $this->assertSame(3, $batch->cases_count);
+            $this->assertSame($batch->id, $rajiv->import_batch_id);
+
+            $this->actingAs($admin)->delete(route('admin.cases.batches.destroy', $batch))
+                ->assertRedirect()->assertSessionHas('success');
+
+            $this->assertDatabaseMissing('excel_import_batches', ['id' => $batch->id]);
+            $this->assertDatabaseMissing('cases', ['id' => $rajiv->id]);
+            $this->assertDatabaseMissing('cases', ['id' => $beermani->id]);
+            $this->assertDatabaseMissing('cases', ['id' => $abhishek->id]);
+
+            // Verify bulk-delete selected cases endpoint
+            $this->actingAs($admin)->post(route('admin.cases.bulk-delete'), [
+                'case_ids' => [$candA->id, $candB->id],
+            ])->assertRedirect()->assertSessionHas('success');
+            $this->assertDatabaseCount('cases', 0);
         } finally {
             @unlink($pestPath);
         }

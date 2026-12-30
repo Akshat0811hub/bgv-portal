@@ -79,6 +79,51 @@
         </form>
     </details>
 
+    @if(isset($importBatches) && $importBatches->isNotEmpty())
+    <details class="card mb-5">
+        <summary class="card-header cursor-pointer flex flex-wrap items-center justify-between gap-2">
+            <div>
+                <span class="font-semibold text-[#0f2044]">Recent Excel Import History ({{ $importBatches->count() }})</span>
+                <span class="text-xs text-[#64748b] block mt-0.5">Delete any previously uploaded Excel sheet and all its cases in 1 click</span>
+            </div>
+            <span class="btn-outline btn-sm">View History ▼</span>
+        </summary>
+        <div class="table-wrap border-0">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>File</th>
+                        <th>Organization</th>
+                        <th>Cases</th>
+                        <th>Uploaded</th>
+                        <th class="text-right">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach($importBatches as $batch)
+                    <tr>
+                        <td class="font-semibold text-sm text-[#0f2044]">{{ $batch->file_name }}</td>
+                        <td class="text-sm text-[#475569]">{{ $batch->clientOrganization->name ?? '—' }}</td>
+                        <td class="text-sm font-semibold text-[#0f2044]">{{ $batch->cases_count }}</td>
+                        <td class="text-xs text-[#64748b] whitespace-nowrap">{{ $batch->created_at->format('d M Y, h:i A') }}</td>
+                        <td class="text-right">
+                            <form method="POST" action="{{ route('admin.cases.batches.destroy', $batch) }}"
+                                  onsubmit="return confirm('Delete Excel import {{ addslashes($batch->file_name) }} and all {{ $batch->cases_count }} associated cases permanently?');">
+                                @csrf @method('DELETE')
+                                <button type="submit"
+                                        style="background:#fef2f2;color:#dc2626;border:1px solid #fecaca;padding:5px 10px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;">
+                                    Delete Batch ({{ $batch->cases_count }})
+                                </button>
+                            </form>
+                        </td>
+                    </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        </div>
+    </details>
+    @endif
+
     <form method="POST" action="{{ route('admin.cases.store') }}" enctype="multipart/form-data" class="space-y-5" id="create-case-form">
         @csrf
 

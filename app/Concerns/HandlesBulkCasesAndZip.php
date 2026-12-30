@@ -5,6 +5,7 @@ namespace App\Concerns;
 use App\Models\Cases;
 use App\Models\Check;
 use App\Models\ClientOrganization;
+use App\Models\ExcelImportBatch;
 use App\Models\MonthlyInvoice;
 use App\Services\CaseReportBuilder;
 use App\Services\SmartExcelImporter;
@@ -68,6 +69,15 @@ trait HandlesBulkCasesAndZip
 
         $packageSlugs = is_array($organization?->package_checks) ? $organization->package_checks : [];
         $hasPackage = count($packageSlugs) > 0 && (int) ($organization?->package_price_paise ?? 0) > 0;
+
+        $batch = ExcelImportBatch::create([
+            'file_name'              => Str::limit((string) ($file->getClientOriginalName() ?: 'upload.xlsx'), 250, ''),
+            'sheet_name'             => Str::limit((string) ($parsed['sheet_name'] ?? 'Sheet1'), 120, ''),
+            'client_organization_id' => $organization?->id,
+            'imported_by'            => $createdByUserId,
+            'cases_count'            => 0,
+            'detected_checks'        => array_values(array_unique(array_merge($detectedSlugs, $manualSlugs))),
+        ]);
 
         $created = 0;
 
@@ -136,6 +146,7 @@ trait HandlesBulkCasesAndZip
                 $row,
                 $organization,
                 $createdByUserId,
+                $batch,
                 $checkPayloads,
                 $packagePricePaise,
                 $additionalPricePaise,
@@ -147,6 +158,7 @@ trait HandlesBulkCasesAndZip
                     'case_number'            => Cases::generateCaseNumber(),
                     'client_organization_id' => $organization?->id,
                     'created_by'             => $createdByUserId,
+                    'import_batch_id'        => $batch->id,
                     'status'                 => 'Pending',
                     'package_price_paise'    => $packagePricePaise,
                     'additional_price_paise' => $additionalPricePaise,
@@ -187,15 +199,19 @@ trait HandlesBulkCasesAndZip
         }
 
         if ($created === 0) {
+            $batch->delete();
             throw ValidationException::withMessages([
                 'bulk_csv' => 'No cases could be created — check that candidate rows have at least one active verification check.',
             ]);
         }
 
+        $batch->update(['cases_count' => $created]);
+
         return [
             'created'         => $created,
             'detected_checks' => $detectedSlugs,
             'sheet_name'      => $parsed['sheet_name'],
+            'batch_id'        => $batch->id,
         ];
     }
 
