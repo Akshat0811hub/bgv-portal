@@ -269,12 +269,13 @@ class RecruiterProductivityTest extends TestCase
             @unlink($selectivePath);
         }
 
-        // Case 4: Real-world Pestshields patterns (Received, BCHC/2026/641674, 1206-2002, 09-June, unnamed Address column)
+        // Case 4: Real-world Pestshields patterns (Received, BCHC/2026/641674, 1206-2002, 09-June, unnamed Address column, Prem 4/4 with blank Status)
         $pestPath = $this->createMinimalXlsx([
             ['', 'Client Name', 'Case Received Date', 'Completion Date', 'Case Rec date', 'Case close date', 'Candidate Name', 'Father Name', 'DOB', '', 'Contact No', 'Aadhaar No', 'Physical Address verification', 'CRC', 'Police Verification', 'PAN', 'Status'],
             ['1', 'Pestshields', '23-Feb-2026', '23-Feb-2026', '', '', 'Rajiv Kumar', 'Fresh Singh', '15-Jun-1989', 'Hajipur, Milki, Nawada, Bihar - 805130', '9608830620', '', 'Done', 'Done', 'Received', 'Done', 'Report shared'],
             ['2', 'Pestshields', '19-May-2026', '12-June-2026', '', '', 'Beermani Kumar', 'Ram Fal Ram', '19-Dec-1986', 'Kalyan bigha, DIST: Nalanda, Bihar - 803110', '93083 75609', '954363923844.00', 'Done', 'Done', 'BCHC/2026/641674', 'Done', 'Report shared'],
             ['6', 'Pestshields', '09-June', '09-June', '', '', 'Abhishek Kumar', 'Suman Mahto', '1206-2002', 'Ptori, Ward No-11, Saharsa, Bihar-852124', '9155564410', '', 'NA', 'NA', 'BCHC/2026/1557373', 'NA', 'Report Shared'],
+            ['13', 'Pestshields', '18-Dec-2026', '', '18-Dec-2026', '25-Dec-2026', 'Prem Pandurang Gajbhiye', 'PANDURANG SHREERAM GAJBHIYE', '12/5/2004', 'Sagar ranat apt sector 9, Airoli Navi Mumbai- 400708', '9326240321', '518947088253.00', 'Done', 'Done', 'NA', 'EBOPG3373R', ''],
         ]);
 
         try {
@@ -300,9 +301,18 @@ class RecruiterProductivityTest extends TestCase
             $this->assertSame(['police_verification'], $abhishek->checks->pluck('check_type')->all());
             $this->assertSame('2002-06-12', $abhishek->checks->first()->form_data['_self']['dob'] ?? null);
 
-            // Verify Excel Import History batch was recorded & 1-click batch delete removes all 3 cases
+            // Prem: Aadhaar (number) + Address (Done) + CRC (Done) + PAN (number), Police = NA (skipped) => 4/4 Completed!
+            $prem = Cases::where('candidate_name', 'Prem Pandurang Gajbhiye')->with('checks')->firstOrFail();
+            $this->assertSame('Completed - Green (Clear)', $prem->status);
+            $this->assertCount(4, $prem->checks);
+            $this->assertEqualsCanonicalizing(['aadhaar_card', 'address_verification', 'court_record_check', 'pan_card'], $prem->checks->pluck('check_type')->all());
+            $this->assertTrue($prem->checks->every(fn ($c) => $c->status === 'Clear'));
+            $this->assertSame('518947088253', $prem->checks->firstWhere('check_type', 'aadhaar_card')->form_data['_self']['aadhaar_number'] ?? null);
+            $this->assertSame('EBOPG3373R', $prem->checks->firstWhere('check_type', 'pan_card')->form_data['_self']['pan_number'] ?? null);
+
+            // Verify Excel Import History batch was recorded & 1-click batch delete removes all 4 cases
             $batch = \App\Models\ExcelImportBatch::where('file_name', 'pestshields.xlsx')->firstOrFail();
-            $this->assertSame(3, $batch->cases_count);
+            $this->assertSame(4, $batch->cases_count);
             $this->assertSame($batch->id, $rajiv->import_batch_id);
 
             $this->actingAs($admin)->delete(route('admin.cases.batches.destroy', $batch))

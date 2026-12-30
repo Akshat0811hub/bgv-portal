@@ -202,7 +202,7 @@ class SmartExcelImporter
                 }
 
                 $checkStatus = $statusMode === 'from_sheet'
-                    ? $this->mapCheckStatus($cellVal, $overallStatusRaw)
+                    ? $this->mapCheckStatus($cellVal, $overallStatusRaw, $slug)
                     : 'Pending';
 
                 $formData = $this->buildCheckFormData(
@@ -383,39 +383,87 @@ class SmartExcelImporter
 
     /**
      * Map raw sheet cell status + overall row status into a valid CaseCheck status.
+     * Filled ID / certificate values (Aadhaar number, PAN number, UAN number, Police ref no.)
+     * are treated as completed ('Clear') unless an explicit non-clear status is given.
      */
-    public function mapCheckStatus(string $cellValue, string $overallStatus = ''): string
+    public function mapCheckStatus(string $cellValue, string $overallStatus = '', string $slug = ''): string
     {
-        $candidates = array_filter([$cellValue, $overallStatus], fn ($v) => trim($v) !== '');
+        // 1. Check explicit status keywords inside the cell itself first
+        $explicit = $this->matchStatusKeyword($cellValue);
+        if ($explicit !== null) {
+            return $explicit;
+        }
 
-        foreach ($candidates as $raw) {
-            $v = strtolower(trim($raw));
-            $v = preg_replace('/\s+/', ' ', $v);
+        // 2. If cell contains a filled ID / reference number (Aadhaar, PAN, UAN, Police ref), treat as Completed (Clear)
+        if ($cellValue !== '' && $this->isFilledIdOrReferenceValue($cellValue, $slug)) {
+            return 'Clear';
+        }
 
-            if (preg_match('/\b(discrepancy|mismatch|red|fake|forged|adverse|negative)\b/', $v)) {
-                return 'Discrepancy Found';
-            }
-            if (preg_match('/\b(fail|failed|rejected|reject)\b/', $v)) {
-                return 'Failed';
-            }
-            if (preg_match('/\b(amber|minor)\b/', $v)) {
-                return 'Amber';
-            }
-            if (preg_match('/\b(insuff|insufficiency|doc pending|document pending|hold|on hold|utv|unable to verify)\b/', $v)) {
-                return 'Insufficiency';
-            }
-            if (preg_match('/\b(done|clear|cleared|verified|received|green|complete|completed|report shared|shared|closed|ok|pass|passed|positive)\b/', $v)) {
-                return 'Clear';
-            }
-            if (preg_match('/\b(in progress|wip|initiated|process|processing|under process|sent|submitted|running)\b/', $v)) {
-                return 'In Progress';
-            }
-            if (preg_match('/\b(pending|open|new)\b/', $v)) {
-                return 'Pending';
-            }
+        // 3. Fallback to row-level overall Status column (e.g. "Report shared")
+        $fromOverall = $this->matchStatusKeyword($overallStatus);
+        if ($fromOverall !== null) {
+            return $fromOverall;
         }
 
         return 'Pending';
+    }
+
+    protected function matchStatusKeyword(string $raw): ?string
+    {
+        $v = strtolower(trim($raw));
+        if ($v === '') {
+            return null;
+        }
+        $v = preg_replace('/\s+/', ' ', $v);
+
+        if (preg_match('/\b(discrepancy|mismatch|red|fake|forged|adverse|negative)\b/', $v)) {
+            return 'Discrepancy Found';
+        }
+        if (preg_match('/\b(fail|failed|rejected|reject)\b/', $v)) {
+            return 'Failed';
+        }
+        if (preg_match('/\b(amber|minor)\b/', $v)) {
+            return 'Amber';
+        }
+        if (preg_match('/\b(insuff|insufficiency|doc pending|document pending|hold|on hold|utv|unable to verify)\b/', $v)) {
+            return 'Insufficiency';
+        }
+        if (preg_match('/\b(done|clear|cleared|verified|received|green|complete|completed|report shared|shared|closed|ok|pass|passed|positive)\b/', $v)) {
+            return 'Clear';
+        }
+        if (preg_match('/\b(in progress|wip|initiated|process|processing|under process|sent|submitted|running)\b/', $v)) {
+            return 'In Progress';
+        }
+        if (preg_match('/\b(pending|open|new)\b/', $v)) {
+            return 'Pending';
+        }
+
+        return null;
+    }
+
+    protected function isFilledIdOrReferenceValue(string $cellVal, string $slug): bool
+    {
+        $v = strtolower(trim($cellVal));
+
+        if ($slug === 'aadhaar_card' && preg_match('/^\d{12}$/', $this->cleanNumericId($cellVal))) {
+            return true;
+        }
+        if ($slug === 'pan_card' && preg_match('/^[a-z]{5}\d{4}[a-z]$/', $v)) {
+            return true;
+        }
+        if ($slug === 'uan' && preg_match('/^\d{12}$/', $this->cleanNumericId($cellVal))) {
+            return true;
+        }
+        if ($slug === 'police_verification') {
+            if (preg_match('/^\d{4,20}$/', $this->cleanNumericId($cellVal))) {
+                return true;
+            }
+            if (preg_match('/^[A-Za-z0-9][A-Za-z0-9\/\-_]{4,35}$/', trim($cellVal)) && preg_match('/\d/', $cellVal)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     protected function isSkippedCheckValue(string $cellVal): bool
