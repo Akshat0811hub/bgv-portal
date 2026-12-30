@@ -129,4 +129,93 @@ class RecruiterProductivityTest extends TestCase
         $response->assertOk();
         $this->assertStringContainsString('application/zip', (string) $response->headers->get('Content-Type'));
     }
+
+    public function test_smart_excel_xlsx_import_auto_detects_checks_and_preserves_sheet_status(): void
+    {
+        $admin = User::create([
+            'name'        => 'Admin',
+            'email'       => 'admin-xlsx@orbitverify.test',
+            'password'    => 'password123',
+            'role'        => 'admin',
+            'is_verified' => true,
+        ]);
+
+        $xlsxPath = $this->createMinimalXlsx([
+            ['S.No.', 'Case Rec', 'Case Closed', 'Name', 'DOB', 'Contact', 'Address', 'Physical Address Verifiaction', 'CRC', 'Status', 'Remark'],
+            ['1', '25-Sep-2026', '29-Sep-2026', 'N Ramesh', '01-Jan-62', '9980722297', '1st Main 21st Cross, Bangalore 560064', 'Done', 'NA', 'Report Shared', 'Payment Done'],
+            ['2', '29-Oct-2026', '', 'Sunaina Roy', '', '8638036166', 'KDN Homes Bangalore 560076', 'In Progress', 'Done', 'WIP', 'Follow up'],
+        ]);
+
+        try {
+            $upload = new UploadedFile($xlsxPath, 'Book1.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', null, true);
+
+            $response = $this->actingAs($admin)->post(route('admin.cases.bulk'), [
+                'bulk_csv'    => $upload,
+                'status_mode' => 'from_sheet',
+                'tat_days'    => 7,
+            ]);
+
+            $response->assertRedirect(route('admin.cases.index'));
+            $response->assertSessionHas('success');
+
+            // Row 1: N Ramesh -> Done + Report Shared, CRC = NA (skipped!)
+            $ramesh = Cases::where('candidate_name', 'N Ramesh')->with('checks')->firstOrFail();
+            $this->assertSame('Completed - Green (Clear)', $ramesh->status);
+            $this->assertSame('2026-09-25', $ramesh->case_start_date->toDateString());
+            $this->assertSame('2026-09-29', $ramesh->report_closed_date->toDateString());
+            $this->assertSame('9980722297', $ramesh->candidate_phone);
+            $this->assertSame('Payment Done', $ramesh->admin_notes);
+            $this->assertCount(1, $ramesh->checks);
+
+            $addrCheck = $ramesh->checks->first();
+            $this->assertSame('address_verification', $addrCheck->check_type);
+            $this->assertSame('Clear', $addrCheck->status);
+            $this->assertSame('Physical verification', $addrCheck->form_data['_self']['verificationMode'] ?? null);
+            $this->assertSame('560064', $addrCheck->form_data['Current Address']['pincode'] ?? null);
+
+            // Row 2: Sunaina Roy -> Address In Progress + CRC Done => Case In Progress
+            $sunaina = Cases::where('candidate_name', 'Sunaina Roy')->with('checks')->firstOrFail();
+            $this->assertSame('In Progress', $sunaina->status);
+            $this->assertNull($sunaina->report_closed_date);
+            $this->assertCount(2, $sunaina->checks);
+            $this->assertSame('In Progress', $sunaina->checks->firstWhere('check_type', 'address_verification')->status);
+            $this->assertSame('Clear', $sunaina->checks->firstWhere('check_type', 'court_record_check')->status);
+        } finally {
+            @unlink($xlsxPath);
+        }
+    }
+
+    /**
+     * Build a genuine minimal .xlsx file using ZipArchive for testing.
+     *
+     * @param  array<int, array<int, string>>  $rows
+     */
+    private function createMinimalXlsx(array $rows): string
+    {
+        $path = tempnam(sys_get_temp_dir(), 'ov_xlsx_') . '.xlsx';
+        $zip = new \ZipArchive;
+        $zip->open($path, \ZipArchive::CREATE | \ZipArchive::OVERWRITE);
+
+        $zip->addFromString('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>');
+        $zip->addFromString('_rels/.rels', '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
+        $zip->addFromString('xl/workbook.xml', '<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>');
+        $zip->addFromString('xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>');
+
+        $sheetRows = '';
+        foreach ($rows as $rIdx => $row) {
+            $rNum = $rIdx + 1;
+            $cells = '';
+            foreach ($row as $cIdx => $val) {
+                $col = chr(ord('A') + $cIdx);
+                $escaped = htmlspecialchars($val, ENT_XML1 | ENT_QUOTES, 'UTF-8');
+                $cells .= "<c r=\"{$col}{$rNum}\" t=\"inlineStr\"><is><t>{$escaped}</t></is></c>";
+            }
+            $sheetRows .= "<row r=\"{$rNum}\">{$cells}</row>";
+        }
+
+        $zip->addFromString('xl/worksheets/sheet1.xml', "<?xml version=\"1.0\" encoding=\"UTF-8\"?><worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData>{$sheetRows}</sheetData></worksheet>");
+        $zip->close();
+
+        return $path;
+    }
 }

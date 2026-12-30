@@ -171,76 +171,37 @@ class CaseController extends Controller
 
     public function bulkStore(Request $request)
     {
-        $activeChecks = Check::where('active', true)->get()->keyBy('slug');
-        $validSlugs = $activeChecks->keys()->toArray();
+        $validSlugs = Check::where('active', true)->pluck('slug')->toArray();
 
         $data = $request->validate([
             'client_organization_id' => 'nullable|exists:client_organizations,id',
-            'bulk_csv'               => 'required|file|max:2048|mimes:csv,txt',
-            'checks'                 => 'required|array|min:1|max:25',
-            'checks.*'               => ['required', 'string', 'in:'.implode(',', $validSlugs)],
+            'bulk_csv'               => 'required|file|max:5120',
+            'checks'                 => 'nullable|array|max:25',
+            'checks.*'               => ['string', 'in:'.implode(',', $validSlugs)],
             'tat_days'               => 'nullable|integer|min:1|max:60',
+            'status_mode'            => 'nullable|in:from_sheet,pending',
         ]);
 
-        $rows = $this->parseBulkCaseCsv($request->file('bulk_csv'));
         $organization = ! empty($data['client_organization_id'])
             ? ClientOrganization::find($data['client_organization_id'])
             : null;
-        $packageSlugs = is_array($organization?->package_checks) ? $organization->package_checks : [];
-        $hasPackage = count($packageSlugs) > 0 && (int) ($organization?->package_price_paise ?? 0) > 0;
-        $selectedSlugs = array_values(array_unique($data['checks']));
-        $usedPackage = $hasPackage && count(array_intersect($selectedSlugs, $packageSlugs)) > 0;
-        $packagePricePaise = $usedPackage ? (int) $organization->package_price_paise : 0;
 
-        $checkTemplate = [];
-        $additionalPricePaise = 0;
-        foreach ($selectedSlugs as $slug) {
-            $isAdditional = ! ($hasPackage && in_array($slug, $packageSlugs, true));
-            $pricePaise = $isAdditional ? (int) ($activeChecks[$slug]->standard_price_paise ?? 20000) : 0;
-            if ($isAdditional) {
-                $additionalPricePaise += $pricePaise;
-            }
-            $checkTemplate[] = ['check_type' => $slug, 'status' => 'Pending', 'is_additional' => $isAdditional, 'price_paise' => $pricePaise];
-        }
-        $gstPaise = (int) round(($packagePricePaise + $additionalPricePaise) * 0.18);
-        $totalPricePaise = $packagePricePaise + $additionalPricePaise + $gstPaise;
-        $tatDays = (int) ($data['tat_days'] ?? 7);
+        $result = $this->importBulkCasesFromFile(
+            file: $request->file('bulk_csv'),
+            organization: $organization,
+            createdByUserId: (int) auth()->id(),
+            manualCheckSlugs: (array) ($data['checks'] ?? []),
+            tatDays: (int) ($data['tat_days'] ?? 7),
+            statusMode: (string) ($data['status_mode'] ?? 'from_sheet'),
+            autoApproveBill: true,
+        );
 
-        $created = 0;
-        foreach ($rows as $row) {
-            $case = DB::transaction(function () use ($row, $data, $checkTemplate, $packagePricePaise, $additionalPricePaise, $gstPaise, $totalPricePaise, $tatDays) {
-                $case = Cases::create([
-                    'case_number'            => Cases::generateCaseNumber(),
-                    'client_organization_id' => $data['client_organization_id'] ?? null,
-                    'created_by'             => auth()->id(),
-                    'status'                 => 'Pending',
-                    'package_price_paise'    => $packagePricePaise,
-                    'additional_price_paise' => $additionalPricePaise,
-                    'gst_paise'              => $gstPaise,
-                    'total_price_paise'      => $totalPricePaise,
-                    'candidate_name'         => $row['candidate_name'],
-                    'candidate_email'        => $row['candidate_email'],
-                    'candidate_phone'        => $row['candidate_phone'],
-                    'candidate_father_name'  => $row['candidate_father_name'],
-                    'case_start_date'        => today(),
-                    'joining_date'           => $row['joining_date'],
-                    'priority'               => $row['priority'],
-                    'tat_days'               => $tatDays,
-                ]);
-                foreach ($checkTemplate as $tpl) {
-                    $case->checks()->create($tpl);
-                }
-                $case->uploadToken()->create(['token' => Str::random(48), 'expires_at' => now()->addDays(7)]);
-
-                return $case;
-            }, attempts: 5);
-
-            \App\Models\MonthlyInvoice::recordCaseBill($case, autoApprove: true);
-            $created++;
-        }
+        $detectedNote = ! empty($result['detected_checks'])
+            ? ' Auto-detected checks from sheet: ' . implode(', ', array_map(fn ($s) => ucwords(str_replace('_', ' ', $s)), $result['detected_checks'])) . '.'
+            : '';
 
         return redirect()->route('admin.cases.index')
-            ->with('success', "Bulk upload complete: {$created} " . Str::plural('case', $created) . ' created successfully.');
+            ->with('success', "Smart Excel/CSV import complete: {$result['created']} " . Str::plural('case', $result['created']) . ' created.' . $detectedNote);
     }
 
     public function bulkDownload(Request $request)

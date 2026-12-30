@@ -3,87 +3,180 @@
 namespace App\Concerns;
 
 use App\Models\Cases;
+use App\Models\Check;
+use App\Models\ClientOrganization;
+use App\Models\MonthlyInvoice;
 use App\Services\CaseReportBuilder;
+use App\Services\SmartExcelImporter;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use ZipArchive;
 
 trait HandlesBulkCasesAndZip
 {
-    protected function parseBulkCaseCsv(UploadedFile $file): array
-    {
-        $handle = fopen($file->getRealPath(), 'rb');
-        if ($handle === false) {
-            throw ValidationException::withMessages(['bulk_csv' => 'Unable to read the uploaded CSV file.']);
+    /**
+     * Import cases from an .xlsx or .csv file, auto-detecting verification checks
+     * from Row 1 column headers (merged with any manually ticked checks).
+     *
+     * @param  array<string>  $manualCheckSlugs
+     * @return array{created: int, detected_checks: array<string>, sheet_name: string}
+     */
+    protected function importBulkCasesFromFile(
+        UploadedFile $file,
+        ?ClientOrganization $organization,
+        int $createdByUserId,
+        array $manualCheckSlugs,
+        int $tatDays,
+        string $statusMode,
+        bool $autoApproveBill,
+    ): array {
+        $activeChecks = Check::where('active', true)->get()->keyBy('slug');
+        $validSlugs = $activeChecks->keys()->toArray();
+        $manualSlugs = array_values(array_intersect(array_unique($manualCheckSlugs), $validSlugs));
+
+        $importer = app(SmartExcelImporter::class);
+        $parsed = $importer->parse($file, $validSlugs, $statusMode);
+        $rows = $parsed['rows'];
+        $detectedSlugs = $parsed['detected_checks'];
+
+        if (empty($detectedSlugs) && empty($manualSlugs)) {
+            throw ValidationException::withMessages([
+                'checks' => 'No verification check columns were detected in your sheet header. Please select at least one check below.',
+            ]);
         }
 
-        try {
-            $header = fgetcsv($handle, escape: '');
-            if (! $header) {
-                throw ValidationException::withMessages(['bulk_csv' => 'CSV file is empty. Please use the sample template.']);
-            }
-            $header[0] = preg_replace('/^\xEF\xBB\xBF/', '', (string) $header[0]);
-            $cols = array_map(fn ($c) => strtolower(trim((string) $c)), $header);
+        $packageSlugs = is_array($organization?->package_checks) ? $organization->package_checks : [];
+        $hasPackage = count($packageSlugs) > 0 && (int) ($organization?->package_price_paise ?? 0) > 0;
 
-            $nameIdx = array_search('candidate_name', $cols, true);
-            if ($nameIdx === false) {
-                $nameIdx = array_search('name', $cols, true);
-            }
-            if ($nameIdx === false) {
-                throw ValidationException::withMessages(['bulk_csv' => 'CSV must include a "candidate_name" (or "name") column.']);
-            }
+        $created = 0;
 
-            $emailIdx   = array_search('candidate_email', $cols, true) !== false ? array_search('candidate_email', $cols, true) : array_search('email', $cols, true);
-            $phoneIdx   = array_search('candidate_phone', $cols, true) !== false ? array_search('candidate_phone', $cols, true) : array_search('phone', $cols, true);
-            $fatherIdx  = array_search('candidate_father_name', $cols, true) !== false ? array_search('candidate_father_name', $cols, true) : array_search('father_name', $cols, true);
-            $joiningIdx = array_search('joining_date', $cols, true);
-            $prioIdx    = array_search('priority', $cols, true);
+        foreach ($rows as $row) {
+            // Merge sheet-detected checks with manually ticked checks
+            $rowChecks = $row['checks'];
+            foreach ($manualSlugs as $slug) {
+                if (! isset($rowChecks[$slug])) {
+                    $status = $statusMode === 'from_sheet'
+                        ? $importer->mapCheckStatus('', (string) ($row['overall_status_raw'] ?? ''))
+                        : 'Pending';
 
-            $rows = [];
-            while (($row = fgetcsv($handle, escape: '')) !== false) {
-                $name = trim((string) ($row[$nameIdx] ?? ''));
-                if ($name === '') {
-                    continue;
+                    $rowChecks[$slug] = [
+                        'slug'      => $slug,
+                        'status'    => $status,
+                        'form_data' => $importer->buildCheckFormData($slug, null, '', [
+                            'name'    => $row['candidate_name'],
+                            'father'  => $row['candidate_father_name'] ?? '',
+                            'phone'   => $row['candidate_phone'] ?? '',
+                            'dob'     => $row['dob'] ?? null,
+                            'address' => $row['address'] ?? '',
+                            'aadhaar' => $row['aadhaar'] ?? '',
+                            'pan'     => $row['pan'] ?? '',
+                        ]),
+                        'raw_value' => '',
+                    ];
                 }
-                if (count($rows) >= 50) {
-                    throw ValidationException::withMessages(['bulk_csv' => 'Please upload at most 50 candidates per CSV file.']);
+            }
+
+            if (empty($rowChecks)) {
+                continue;
+            }
+
+            $slugsForCase = array_keys($rowChecks);
+            $usedPackage = $hasPackage && count(array_intersect($slugsForCase, $packageSlugs)) > 0;
+            $packagePricePaise = $usedPackage ? (int) $organization->package_price_paise : 0;
+            $additionalPricePaise = 0;
+            $checkPayloads = [];
+
+            foreach ($rowChecks as $slug => $meta) {
+                $isAdditional = ! ($hasPackage && in_array($slug, $packageSlugs, true));
+                $pricePaise = $isAdditional ? (int) ($activeChecks[$slug]->standard_price_paise ?? 20000) : 0;
+                if ($isAdditional) {
+                    $additionalPricePaise += $pricePaise;
                 }
 
-                $email = $emailIdx !== false ? trim((string) ($row[$emailIdx] ?? '')) : '';
-                $phone = $phoneIdx !== false ? trim((string) ($row[$phoneIdx] ?? '')) : '';
-                $father = $fatherIdx !== false ? trim((string) ($row[$fatherIdx] ?? '')) : '';
-                $joiningRaw = $joiningIdx !== false ? trim((string) ($row[$joiningIdx] ?? '')) : '';
-                $joiningDate = null;
-                if ($joiningRaw !== '') {
-                    try {
-                        $joiningDate = \Illuminate\Support\Carbon::parse($joiningRaw)->toDateString();
-                    } catch (\Throwable) {
-                        $joiningDate = null;
-                    }
-                }
-                $prioRaw = $prioIdx !== false ? strtolower(trim((string) ($row[$prioIdx] ?? ''))) : 'normal';
-                $priority = $prioRaw === 'urgent' ? 'Urgent' : 'Normal';
+                $isDone = in_array($meta['status'], Cases::COMPLETED_CHECK_STATUSES, true);
+                $completedAt = $isDone ? ($row['report_closed_date'] ?: now()) : null;
 
-                $rows[] = [
-                    'candidate_name'        => Str::limit($name, 150, ''),
-                    'candidate_email'       => filter_var($email, FILTER_VALIDATE_EMAIL) ? $email : null,
-                    'candidate_phone'       => $phone !== '' ? Str::limit($phone, 20, '') : null,
-                    'candidate_father_name' => $father !== '' ? Str::limit($father, 150, '') : null,
-                    'joining_date'          => $joiningDate,
-                    'priority'              => $priority,
+                $checkPayloads[] = [
+                    'check_type'    => $slug,
+                    'status'        => $meta['status'],
+                    'is_additional' => $isAdditional,
+                    'price_paise'   => $pricePaise,
+                    'form_data'     => ! empty($meta['form_data']) ? $meta['form_data'] : null,
+                    'completed_at'  => $completedAt,
                 ];
             }
 
-            if (empty($rows)) {
-                throw ValidationException::withMessages(['bulk_csv' => 'No valid candidate rows found in the CSV file.']);
-            }
+            $gstPaise = (int) round(($packagePricePaise + $additionalPricePaise) * 0.18);
+            $totalPricePaise = $packagePricePaise + $additionalPricePaise + $gstPaise;
 
-            return $rows;
-        } finally {
-            fclose($handle);
+            $case = DB::transaction(function () use (
+                $row,
+                $organization,
+                $createdByUserId,
+                $checkPayloads,
+                $packagePricePaise,
+                $additionalPricePaise,
+                $gstPaise,
+                $totalPricePaise,
+                $tatDays
+            ) {
+                $case = Cases::create([
+                    'case_number'            => Cases::generateCaseNumber(),
+                    'client_organization_id' => $organization?->id,
+                    'created_by'             => $createdByUserId,
+                    'status'                 => 'Pending',
+                    'package_price_paise'    => $packagePricePaise,
+                    'additional_price_paise' => $additionalPricePaise,
+                    'gst_paise'              => $gstPaise,
+                    'total_price_paise'      => $totalPricePaise,
+                    'candidate_name'         => $row['candidate_name'],
+                    'candidate_email'        => $row['candidate_email'],
+                    'candidate_phone'        => $row['candidate_phone'],
+                    'candidate_father_name'  => $row['candidate_father_name'],
+                    'case_start_date'        => $row['case_start_date'],
+                    'report_closed_date'     => $row['report_closed_date'],
+                    'joining_date'           => $row['joining_date'],
+                    'priority'               => $row['priority'],
+                    'tat_days'               => $tatDays,
+                    'admin_notes'            => $row['remark'],
+                ]);
+
+                foreach ($checkPayloads as $payload) {
+                    $case->checks()->create($payload);
+                }
+
+                $computedStatus = $case->recalculateStatus();
+                $updates = ['status' => $computedStatus];
+                if ($case->isCompletedStatus($computedStatus) && ! $case->report_closed_date) {
+                    $updates['report_closed_date'] = today();
+                } elseif (! $case->isCompletedStatus($computedStatus)) {
+                    $updates['report_closed_date'] = null;
+                }
+                $case->update($updates);
+
+                $case->uploadToken()->create(['token' => Str::random(48), 'expires_at' => now()->addDays(7)]);
+
+                return $case;
+            }, attempts: 5);
+
+            MonthlyInvoice::recordCaseBill($case, autoApprove: $autoApproveBill);
+            $created++;
         }
+
+        if ($created === 0) {
+            throw ValidationException::withMessages([
+                'bulk_csv' => 'No cases could be created — check that candidate rows have at least one active verification check.',
+            ]);
+        }
+
+        return [
+            'created'         => $created,
+            'detected_checks' => $detectedSlugs,
+            'sheet_name'      => $parsed['sheet_name'],
+        ];
     }
 
     protected function streamBulkReportZip(Collection $cases)

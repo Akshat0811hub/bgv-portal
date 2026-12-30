@@ -1,0 +1,858 @@
+<?php
+
+namespace App\Services;
+
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use SimpleXMLElement;
+use ZipArchive;
+
+class SmartExcelImporter
+{
+    public const MAX_ROWS = 200;
+
+    /**
+     * Parse an uploaded .xlsx or .csv file into normalized candidate + check rows.
+     *
+     * @param  array<string>  $activeCheckSlugs  Active check slugs from DB
+     * @return array{
+     *     rows: array<int, array<string, mixed>>,
+     *     detected_checks: array<string>,
+     *     sheet_name: string
+     * }
+     */
+    public function parse(UploadedFile $file, array $activeCheckSlugs, string $statusMode = 'from_sheet'): array
+    {
+        $ext = strtolower($file->getClientOriginalExtension() ?: $file->guessExtension() ?: '');
+        $path = $file->getRealPath();
+
+        if (! $path || ! is_readable($path)) {
+            throw ValidationException::withMessages(['bulk_csv' => 'Unable to read the uploaded file.']);
+        }
+
+        if ($ext === 'xlsx') {
+            [$sheetName, $grid] = $this->readXlsxFirstSheet($path);
+        } elseif (in_array($ext, ['csv', 'txt'], true)) {
+            $sheetName = 'CSV';
+            $grid = $this->readCsv($path);
+        } else {
+            throw ValidationException::withMessages(['bulk_csv' => 'Please upload a valid .xlsx or .csv file.']);
+        }
+
+        if (empty($grid)) {
+            throw ValidationException::withMessages(['bulk_csv' => 'The uploaded sheet is empty.']);
+        }
+
+        // Find the header row within the first 5 rows (must contain a Name column)
+        $headerRowIdx = null;
+        $columnMap = [];
+        $checkColumns = []; // colIdx => ['slug' => ..., 'mode' => ?string]
+
+        $scanLimit = min(5, count($grid));
+        for ($r = 0; $r < $scanLimit; $r++) {
+            [$map, $checks] = $this->analyzeHeaders($grid[$r], $activeCheckSlugs);
+            if (isset($map['candidate_name'])) {
+                $headerRowIdx = $r;
+                $columnMap = $map;
+                $checkColumns = $checks;
+                break;
+            }
+        }
+
+        if ($headerRowIdx === null) {
+            throw ValidationException::withMessages([
+                'bulk_csv' => 'Could not find a "Name" or "Candidate Name" column in the first 5 rows of your sheet.',
+            ]);
+        }
+
+        $detectedSlugs = array_values(array_unique(array_column($checkColumns, 'slug')));
+        $rows = [];
+
+        for ($r = $headerRowIdx + 1; $r < count($grid); $r++) {
+            $rawRow = $grid[$r];
+            $name = $this->cleanText($rawRow[$columnMap['candidate_name']] ?? '');
+            if ($name === '') {
+                continue;
+            }
+
+            if (count($rows) >= self::MAX_ROWS) {
+                throw ValidationException::withMessages([
+                    'bulk_csv' => 'Please upload at most ' . self::MAX_ROWS . ' candidates per sheet.',
+                ]);
+            }
+
+            $email = isset($columnMap['candidate_email']) ? $this->cleanText($rawRow[$columnMap['candidate_email']] ?? '') : '';
+            $phone = isset($columnMap['candidate_phone']) ? $this->cleanPhone($rawRow[$columnMap['candidate_phone']] ?? '') : '';
+            $father = isset($columnMap['candidate_father_name']) ? $this->cleanText($rawRow[$columnMap['candidate_father_name']] ?? '') : '';
+            $dob = isset($columnMap['dob']) ? $this->parseDate($rawRow[$columnMap['dob']] ?? '', isDob: true) : null;
+            $address = isset($columnMap['address']) ? $this->cleanMultiline($rawRow[$columnMap['address']] ?? '') : '';
+            $caseStartDate = isset($columnMap['case_start_date']) ? $this->parseDate($rawRow[$columnMap['case_start_date']] ?? '') : null;
+            $reportClosedDate = isset($columnMap['report_closed_date']) ? $this->parseDate($rawRow[$columnMap['report_closed_date']] ?? '') : null;
+            $joiningDate = isset($columnMap['joining_date']) ? $this->parseDate($rawRow[$columnMap['joining_date']] ?? '') : null;
+            $prioRaw = isset($columnMap['priority']) ? strtolower($this->cleanText($rawRow[$columnMap['priority']] ?? '')) : 'normal';
+            $priority = str_contains($prioRaw, 'urgent') || str_contains($prioRaw, 'high') ? 'Urgent' : 'Normal';
+            $overallStatusRaw = isset($columnMap['status']) ? $this->cleanText($rawRow[$columnMap['status']] ?? '') : '';
+            $remark = isset($columnMap['remark']) ? $this->cleanMultiline($rawRow[$columnMap['remark']] ?? '') : '';
+            $aadhaarVal = isset($columnMap['aadhaar_value']) ? $this->cleanText($rawRow[$columnMap['aadhaar_value']] ?? '') : '';
+            $panVal = isset($columnMap['pan_value']) ? strtoupper($this->cleanText($rawRow[$columnMap['pan_value']] ?? '')) : '';
+
+            // Build per-row checks from detected check columns
+            $rowChecks = [];
+            foreach ($checkColumns as $colIdx => $meta) {
+                $cellVal = $this->cleanText($rawRow[$colIdx] ?? '');
+                if ($this->isSkippedCheckValue($cellVal)) {
+                    continue;
+                }
+
+                $slug = $meta['slug'];
+                $checkStatus = $statusMode === 'from_sheet'
+                    ? $this->mapCheckStatus($cellVal, $overallStatusRaw)
+                    : 'Pending';
+
+                $formData = $this->buildCheckFormData(
+                    $slug,
+                    $meta['mode'] ?? null,
+                    $cellVal,
+                    [
+                        'name'    => $name,
+                        'father'  => $father,
+                        'phone'   => $phone,
+                        'dob'     => $dob,
+                        'address' => $address,
+                        'aadhaar' => $aadhaarVal,
+                        'pan'     => $panVal,
+                    ]
+                );
+
+                $rowChecks[$slug] = [
+                    'slug'      => $slug,
+                    'status'    => $checkStatus,
+                    'form_data' => $formData,
+                    'raw_value' => $cellVal,
+                ];
+            }
+
+            $rows[] = [
+                'candidate_name'        => Str::limit($name, 150, ''),
+                'candidate_email'       => filter_var($email, FILTER_VALIDATE_EMAIL) ? $email : null,
+                'candidate_phone'       => $phone !== '' ? Str::limit($phone, 20, '') : null,
+                'candidate_father_name' => $father !== '' ? Str::limit($father, 150, '') : null,
+                'dob'                   => $dob,
+                'address'               => $address,
+                'case_start_date'       => $statusMode === 'from_sheet' ? ($caseStartDate ?: today()->toDateString()) : today()->toDateString(),
+                'report_closed_date'    => $statusMode === 'from_sheet' ? $reportClosedDate : null,
+                'joining_date'          => $joiningDate,
+                'priority'              => $priority,
+                'overall_status_raw'    => $overallStatusRaw,
+                'remark'                => $remark !== '' ? $remark : null,
+                'checks'                => $rowChecks,
+                'aadhaar'               => $aadhaarVal,
+                'pan'                   => $panVal,
+            ];
+        }
+
+        if (empty($rows)) {
+            throw ValidationException::withMessages(['bulk_csv' => 'No valid candidate rows found in the uploaded file.']);
+        }
+
+        return [
+            'rows'            => $rows,
+            'detected_checks' => $detectedSlugs,
+            'sheet_name'      => $sheetName,
+        ];
+    }
+
+    /**
+     * Build pre-filled form_data for a check based on candidate info & cell value.
+     */
+    public function buildCheckFormData(string $slug, ?string $mode, string $cellVal, array $ctx): array
+    {
+        $data = [];
+
+        if ($slug === 'address_verification') {
+            $data['_self'] = [
+                'verificationMode' => $mode ?: 'Physical verification',
+            ];
+            if (! empty($ctx['address'])) {
+                $data['Current Address'] = [
+                    'line1' => $ctx['address'],
+                ];
+                if (preg_match('/\b(\d{6})\b/', $ctx['address'], $m)) {
+                    $data['Current Address']['pincode'] = $m[1];
+                }
+            }
+            return $data;
+        }
+
+        if ($slug === 'aadhaar_card') {
+            $num = $ctx['aadhaar'] ?: (preg_match('/^\d{12}$/', preg_replace('/\s+/', '', $cellVal)) ? preg_replace('/\s+/', '', $cellVal) : '');
+            if ($num !== '') {
+                $data['_self'] = ['aadhaar_number' => $num];
+            }
+            return $data;
+        }
+
+        if ($slug === 'pan_card') {
+            $num = $ctx['pan'] ?: (preg_match('/^[A-Z]{5}\d{4}[A-Z]$/', strtoupper(trim($cellVal))) ? strtoupper(trim($cellVal)) : '');
+            if ($num !== '') {
+                $data['_self'] = ['pan_number' => $num];
+            }
+            return $data;
+        }
+
+        if (in_array($slug, ['court_record_check', 'police_verification'], true)) {
+            $self = array_filter([
+                'candidateName' => $ctx['name'] ?? null,
+                'fatherName'    => $ctx['father'] ?: null,
+                'address'       => $ctx['address'] ?: null,
+                'dob'           => $ctx['dob'] ?: null,
+            ], fn ($v) => $v !== null && $v !== '');
+            if (! empty($self)) {
+                $data['_self'] = $self;
+            }
+            return $data;
+        }
+
+        if ($slug === 'credit_history_check') {
+            $self = array_filter([
+                'name'          => $ctx['name'] ?? null,
+                'candidateName' => $ctx['name'] ?? null,
+                'mobile'        => $ctx['phone'] ?: null,
+                'pan'           => $ctx['pan'] ?: null,
+                'dob'           => $ctx['dob'] ?: null,
+                'address'       => $ctx['address'] ?: null,
+            ], fn ($v) => $v !== null && $v !== '');
+            if (! empty($self)) {
+                $data['_self'] = $self;
+            }
+            return $data;
+        }
+
+        if ($slug === 'global_database') {
+            $self = array_filter([
+                'candidateName' => $ctx['name'] ?? null,
+                'address'       => $ctx['address'] ?: null,
+            ], fn ($v) => $v !== null && $v !== '');
+            if (! empty($self)) {
+                $data['_self'] = $self;
+            }
+            return $data;
+        }
+
+        if ($slug === 'directorship_check') {
+            $self = array_filter([
+                'candidateName' => $ctx['name'] ?? null,
+                'pan'           => $ctx['pan'] ?: null,
+                'aadhaar'       => $ctx['aadhaar'] ?: null,
+                'dob'           => $ctx['dob'] ?: null,
+            ], fn ($v) => $v !== null && $v !== '');
+            if (! empty($self)) {
+                $data['_self'] = $self;
+            }
+            return $data;
+        }
+
+        if ($slug === 'drug_panel_tests') {
+            $self = array_filter([
+                'candidateName' => $ctx['name'] ?? null,
+                'contactNumber' => $ctx['phone'] ?: null,
+            ], fn ($v) => $v !== null && $v !== '');
+            if (! empty($self)) {
+                $data['_self'] = $self;
+            }
+            return $data;
+        }
+
+        return $data;
+    }
+
+    /**
+     * Map raw sheet cell status + overall row status into a valid CaseCheck status.
+     */
+    public function mapCheckStatus(string $cellValue, string $overallStatus = ''): string
+    {
+        $candidates = array_filter([$cellValue, $overallStatus], fn ($v) => trim($v) !== '');
+
+        foreach ($candidates as $raw) {
+            $v = strtolower(trim($raw));
+            $v = preg_replace('/\s+/', ' ', $v);
+
+            if (preg_match('/\b(discrepancy|mismatch|red|fake|forged|adverse|negative)\b/', $v)) {
+                return 'Discrepancy Found';
+            }
+            if (preg_match('/\b(fail|failed|rejected|reject)\b/', $v)) {
+                return 'Failed';
+            }
+            if (preg_match('/\b(amber|minor)\b/', $v)) {
+                return 'Amber';
+            }
+            if (preg_match('/\b(insuff|insufficiency|doc pending|document pending|hold|on hold|utv|unable to verify)\b/', $v)) {
+                return 'Insufficiency';
+            }
+            if (preg_match('/\b(done|clear|cleared|verified|green|complete|completed|report shared|shared|closed|ok|pass|passed|positive)\b/', $v)) {
+                return 'Clear';
+            }
+            if (preg_match('/\b(in progress|wip|initiated|process|processing|under process|sent|submitted|running)\b/', $v)) {
+                return 'In Progress';
+            }
+            if (preg_match('/\b(pending|open|new)\b/', $v)) {
+                return 'Pending';
+            }
+        }
+
+        return 'Pending';
+    }
+
+    protected function isSkippedCheckValue(string $cellVal): bool
+    {
+        $v = strtolower(trim($cellVal));
+        return in_array($v, ['na', 'n/a', 'n.a.', 'no', 'not applicable', 'not required', '-', '--', '0', 'false'], true);
+    }
+
+    /**
+     * Analyze a header row into candidate/meta columns and check columns.
+     *
+     * @return array{0: array<string, int>, 1: array<int, array{slug: string, mode: ?string}>}
+     */
+    protected function analyzeHeaders(array $headerRow, array $activeCheckSlugs): array
+    {
+        $map = [];
+        $checks = [];
+        $empCounter = 0;
+        $eduCounter = 0;
+        $refCounter = 0;
+
+        foreach ($headerRow as $idx => $rawHeader) {
+            $h = strtolower(trim(preg_replace('/^\xEF\xBB\xBF/', '', (string) $rawHeader)));
+            $h = preg_replace('/[\r\n\t]+/', ' ', $h);
+            $h = preg_replace('/\s+/', ' ', $h);
+            $norm = preg_replace('/[^a-z0-9]+/', '_', $h);
+            $norm = trim($norm, '_');
+
+            if ($norm === '' || in_array($norm, ['s_no', 'sno', 'sr_no', 'srno', 'sl_no', 'slno', 'serial_no', 'no'], true)) {
+                continue;
+            }
+
+            // 1. Check if this column is a Verification Check header first
+            $detected = $this->matchCheckHeader($h, $norm, $activeCheckSlugs, $empCounter, $eduCounter, $refCounter);
+            if ($detected !== null) {
+                $checks[$idx] = $detected;
+                continue;
+            }
+
+            // 2. Otherwise match candidate / case metadata columns
+            if (! isset($map['candidate_name']) && in_array($norm, [
+                'name', 'candidate_name', 'candidate', 'candiate', 'candiate_name',
+                'employee_name', 'emp_name', 'full_name', 'applicant_name', 'person_name',
+            ], true)) {
+                $map['candidate_name'] = $idx;
+            } elseif (! isset($map['candidate_email']) && in_array($norm, [
+                'email', 'candidate_email', 'email_id', 'email_address', 'mail', 'mail_id',
+            ], true)) {
+                $map['candidate_email'] = $idx;
+            } elseif (! isset($map['candidate_phone']) && in_array($norm, [
+                'phone', 'candidate_phone', 'contact', 'contact_no', 'contact_number',
+                'mobile', 'mobile_no', 'mobile_number', 'phone_no', 'phone_number', 'tel',
+            ], true)) {
+                $map['candidate_phone'] = $idx;
+            } elseif (! isset($map['candidate_father_name']) && in_array($norm, [
+                'father_name', 'candidate_father_name', 'fathers_name', 'father', 'father_s_name',
+            ], true)) {
+                $map['candidate_father_name'] = $idx;
+            } elseif (! isset($map['dob']) && in_array($norm, [
+                'dob', 'date_of_birth', 'birth_date', 'd_o_b', 'birthdate',
+            ], true)) {
+                $map['dob'] = $idx;
+            } elseif (! isset($map['address']) && in_array($norm, [
+                'address', 'adress', 'current_address', 'present_address', 'residential_address', 'permanent_address', 'full_address',
+            ], true)) {
+                $map['address'] = $idx;
+            } elseif (! isset($map['case_start_date']) && in_array($norm, [
+                'case_rec', 'case_received', 'case_rec_date', 'case_received_date', 'received_date',
+                'start_date', 'case_start_date', 'initiation_date', 'initiated_date', 'rec_date', 'case_date',
+            ], true)) {
+                $map['case_start_date'] = $idx;
+            } elseif (! isset($map['report_closed_date']) && in_array($norm, [
+                'case_closed', 'case_close', 'closed_date', 'case_closed_date', 'report_closed_date',
+                'completion_date', 'completed_date', 'closure_date', 'report_date', 'report_shared_date',
+            ], true)) {
+                $map['report_closed_date'] = $idx;
+            } elseif (! isset($map['joining_date']) && in_array($norm, [
+                'joining_date', 'doj', 'date_of_joining', 'join_date',
+            ], true)) {
+                $map['joining_date'] = $idx;
+            } elseif (! isset($map['priority']) && in_array($norm, ['priority', 'urgency'], true)) {
+                $map['priority'] = $idx;
+            } elseif (! isset($map['status']) && in_array($norm, [
+                'status', 'case_status', 'overall_status', 'final_status', 'report_status', 'bgv_status',
+            ], true)) {
+                $map['status'] = $idx;
+            } elseif (! isset($map['remark']) && in_array($norm, [
+                'remark', 'remarks', 'comment', 'comments', 'notes', 'admin_notes', 'payment', 'payment_status',
+            ], true)) {
+                $map['remark'] = $idx;
+            } elseif (! isset($map['aadhaar_value']) && in_array($norm, ['aadhaar_no', 'aadhaar_number', 'adhar_no', 'aadhar_no'], true)) {
+                $map['aadhaar_value'] = $idx;
+            } elseif (! isset($map['pan_value']) && in_array($norm, ['pan_no', 'pan_number'], true)) {
+                $map['pan_value'] = $idx;
+            }
+        }
+
+        return [$map, $checks];
+    }
+
+    /**
+     * Match a column header to an active verification check slug (typo-tolerant).
+     *
+     * @return ?array{slug: string, mode: ?string}
+     */
+    protected function matchCheckHeader(
+        string $h,
+        string $norm,
+        array $activeCheckSlugs,
+        int &$empCounter,
+        int &$eduCounter,
+        int &$refCounter
+    ): ?array {
+        $has = fn (string $slug): bool => in_array($slug, $activeCheckSlugs, true);
+
+        // Exact slug match
+        if ($has($norm)) {
+            return ['slug' => $norm, 'mode' => null];
+        }
+
+        // Address Verification (handles "Physical Address Verifiaction", "Digital Address Check", "Addr Verif", etc.)
+        if (
+            preg_match('/(physical|digital|phy|curr|current|perm|permanent)\s*(addr|adress|address)/', $h)
+            || preg_match('/(addr|adress|address)\s*(verif|check|visit)/', $h)
+        ) {
+            if ($has('address_verification')) {
+                $mode = str_contains($h, 'digital') ? 'Digital verification' : 'Physical verification';
+                return ['slug' => 'address_verification', 'mode' => $mode];
+            }
+        }
+
+        // Aadhaar Card
+        if (preg_match('/\b(aadhaar|aadhar|adhar|uidai)\b/', $h) && ! preg_match('/(no|number)$/', $norm)) {
+            if ($has('aadhaar_card')) {
+                return ['slug' => 'aadhaar_card', 'mode' => null];
+            }
+        }
+
+        // PAN Card
+        if (($norm === 'pan' || preg_match('/\bpan\s*(card|verif|check)\b/', $h)) && ! preg_match('/(no|number)$/', $norm)) {
+            if ($has('pan_card')) {
+                return ['slug' => 'pan_card', 'mode' => null];
+            }
+        }
+
+        // Employment Verification 1..4
+        if (preg_match('/\b(employment|employement|emp\s*verif|emp\s*check|past\s*emp|previous\s*emp|emp\s*[1-4])\b/', $h)) {
+            $num = preg_match('/([1-4])/', $h, $m) ? (int) $m[1] : ++$empCounter;
+            $num = max(1, min(4, $num));
+            $slug = "employment_verification_{$num}";
+            if ($has($slug)) {
+                return ['slug' => $slug, 'mode' => null];
+            }
+            if ($has('employment_verification_1')) {
+                return ['slug' => 'employment_verification_1', 'mode' => null];
+            }
+        }
+
+        // Education Verification 1..4
+        if (preg_match('/\b(education|edu\s*verif|edu\s*check|highest\s*edu|degree\s*verif|edu\s*[1-4])\b/', $h)) {
+            $num = preg_match('/([1-4])/', $h, $m) ? (int) $m[1] : ++$eduCounter;
+            $num = max(1, min(4, $num));
+            $slug = "education_verification_{$num}";
+            if ($has($slug)) {
+                return ['slug' => $slug, 'mode' => null];
+            }
+            if ($has('education_verification_1')) {
+                return ['slug' => 'education_verification_1', 'mode' => null];
+            }
+        }
+
+        // Court Record Check (CRC)
+        if (preg_match('/\b(court|crc|criminal|litigation)\b/', $h)) {
+            if ($has('court_record_check')) {
+                return ['slug' => 'court_record_check', 'mode' => null];
+            }
+        }
+
+        // Police Verification (PCC / PVC)
+        if (preg_match('/\b(police|pcc|pvc)\b/', $h)) {
+            if ($has('police_verification')) {
+                return ['slug' => 'police_verification', 'mode' => null];
+            }
+        }
+
+        // Reference 1..2
+        if (preg_match('/\b(reference|refrence|ref\s*check|ref\s*[1-2])\b/', $h)) {
+            $num = preg_match('/([1-2])/', $h, $m) ? (int) $m[1] : ++$refCounter;
+            $num = max(1, min(2, $num));
+            $slug = "reference_{$num}";
+            if ($has($slug)) {
+                return ['slug' => $slug, 'mode' => null];
+            }
+        }
+
+        // Global Database
+        if (preg_match('/\b(global\s*data|global\s*db|gdb|sanction|watchlist)\b/', $h)) {
+            if ($has('global_database')) {
+                return ['slug' => 'global_database', 'mode' => null];
+            }
+        }
+
+        // Gap Analysis
+        if (preg_match('/\bgap\b/', $h)) {
+            if ($has('gap_analysis')) {
+                return ['slug' => 'gap_analysis', 'mode' => null];
+            }
+        }
+
+        // Credit History Check (CIBIL)
+        if (preg_match('/\b(credit|cibil)\b/', $h)) {
+            if ($has('credit_history_check')) {
+                return ['slug' => 'credit_history_check', 'mode' => null];
+            }
+        }
+
+        // UAN / EPFO
+        if (preg_match('/\b(uan|epfo|pf\s*check|pf\s*verif)\b/', $h)) {
+            if ($has('uan')) {
+                return ['slug' => 'uan', 'mode' => null];
+            }
+        }
+
+        // Social Media Screening
+        if (preg_match('/\b(social\s*media|social\s*screen)\b/', $h)) {
+            if ($has('social_media_screening')) {
+                return ['slug' => 'social_media_screening', 'mode' => null];
+            }
+        }
+
+        // Directorship Check
+        if (preg_match('/\b(directorship|din\s*check|mca\s*check)\b/', $h)) {
+            if ($has('directorship_check')) {
+                return ['slug' => 'directorship_check', 'mode' => null];
+            }
+        }
+
+        // Drug Panel Tests
+        if (preg_match('/\b(drug|panel\s*test)\b/', $h)) {
+            if ($has('drug_panel_tests')) {
+                return ['slug' => 'drug_panel_tests', 'mode' => null];
+            }
+        }
+
+        // Other Documents
+        if (preg_match('/\b(other\s*doc|other\s*verif)\b/', $h)) {
+            if ($has('other_documents')) {
+                return ['slug' => 'other_documents', 'mode' => null];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Read CSV into a 2D array of strings.
+     */
+    protected function readCsv(string $path): array
+    {
+        $handle = fopen($path, 'rb');
+        if ($handle === false) {
+            return [];
+        }
+
+        $grid = [];
+        try {
+            while (($row = fgetcsv($handle, escape: '')) !== false) {
+                $grid[] = array_map(fn ($v) => (string) $v, $row);
+            }
+        } finally {
+            fclose($handle);
+        }
+
+        return $grid;
+    }
+
+    /**
+     * Read the first worksheet of an .xlsx file natively via ZipArchive + SimpleXML.
+     *
+     * @return array{0: string, 1: array<int, array<int, string>>}
+     */
+    protected function readXlsxFirstSheet(string $path): array
+    {
+        if (! class_exists(ZipArchive::class)) {
+            throw ValidationException::withMessages(['bulk_csv' => 'XLSX import requires PHP ZipArchive extension.']);
+        }
+
+        $zip = new ZipArchive;
+        if ($zip->open($path) !== true) {
+            throw ValidationException::withMessages(['bulk_csv' => 'Unable to open .xlsx file. Please re-save it as Excel Workbook (.xlsx) or CSV.']);
+        }
+
+        try {
+            // 1. Load shared strings
+            $sharedStrings = [];
+            $ssXml = $zip->getFromName('xl/sharedStrings.xml');
+            if ($ssXml !== false) {
+                $ss = @simplexml_load_string($ssXml);
+                if ($ss instanceof SimpleXMLElement) {
+                    foreach ($ss->si as $si) {
+                        if (isset($si->t)) {
+                            $sharedStrings[] = (string) $si->t;
+                        } else {
+                            $text = '';
+                            foreach ($si->r as $r) {
+                                $text .= (string) ($r->t ?? '');
+                            }
+                            $sharedStrings[] = $text;
+                        }
+                    }
+                }
+            }
+
+            // 2. Load date style indexes from styles.xml so serial dates are converted cleanly
+            $dateStyleIndexes = $this->parseDateStyleIndexes($zip->getFromName('xl/styles.xml'));
+
+            // 3. Find first sheet path & name
+            $sheetName = 'Sheet1';
+            $sheetPath = 'xl/worksheets/sheet1.xml';
+
+            $wbXml = $zip->getFromName('xl/workbook.xml');
+            $relsXml = $zip->getFromName('xl/_rels/workbook.xml.rels');
+            if ($wbXml !== false) {
+                $wb = @simplexml_load_string($wbXml);
+                if ($wb instanceof SimpleXMLElement) {
+                    $sheets = $wb->sheets->sheet ?? [];
+                    if (isset($sheets[0])) {
+                        $attrs = $sheets[0]->attributes();
+                        $sheetName = (string) ($attrs['name'] ?? 'Sheet1');
+                        $rAttrs = $sheets[0]->attributes('http://schemas.openxmlformats.org/officeDocument/2006/relationships');
+                        $rId = (string) ($rAttrs['id'] ?? '');
+                        if ($rId !== '' && $relsXml !== false) {
+                            $rels = @simplexml_load_string($relsXml);
+                            if ($rels instanceof SimpleXMLElement) {
+                                foreach ($rels->Relationship as $rel) {
+                                    if ((string) $rel['Id'] === $rId) {
+                                        $target = ltrim((string) $rel['Target'], '/');
+                                        $sheetPath = str_starts_with($target, 'xl/') ? $target : 'xl/' . $target;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            $sheetXml = $zip->getFromName($sheetPath);
+            if ($sheetXml === false) {
+                throw ValidationException::withMessages(['bulk_csv' => 'Could not find worksheet data inside the .xlsx file.']);
+            }
+
+            $xml = @simplexml_load_string($sheetXml);
+            if (! $xml instanceof SimpleXMLElement || ! isset($xml->sheetData)) {
+                throw ValidationException::withMessages(['bulk_csv' => 'Invalid worksheet XML inside the .xlsx file.']);
+            }
+
+            $grid = [];
+            foreach ($xml->sheetData->row as $rowEl) {
+                $rowArr = [];
+                $maxCol = -1;
+                foreach ($rowEl->c as $c) {
+                    $ref = (string) $c['r'];
+                    $colIdx = $this->colRefToIndex($ref);
+                    if ($colIdx < 0) {
+                        continue;
+                    }
+                    $maxCol = max($maxCol, $colIdx);
+                    $type = (string) $c['t'];
+                    $styleIdx = isset($c['s']) ? (int) $c['s'] : -1;
+
+                    $val = '';
+                    if ($type === 's') {
+                        $idx = (int) ($c->v ?? -1);
+                        $val = $sharedStrings[$idx] ?? '';
+                    } elseif ($type === 'inlineStr') {
+                        if (isset($c->is->t)) {
+                            $val = (string) $c->is->t;
+                        } else {
+                            foreach ($c->is->r ?? [] as $r) {
+                                $val .= (string) ($r->t ?? '');
+                            }
+                        }
+                    } elseif ($type === 'b') {
+                        $val = ((string) ($c->v ?? '0')) === '1' ? 'TRUE' : 'FALSE';
+                    } else {
+                        $raw = (string) ($c->v ?? '');
+                        if ($raw !== '' && is_numeric($raw) && in_array($styleIdx, $dateStyleIndexes, true)) {
+                            $val = $this->excelSerialToDateString((float) $raw) ?: $raw;
+                        } else {
+                            $val = $raw;
+                        }
+                    }
+
+                    $rowArr[$colIdx] = $val;
+                }
+
+                if ($maxCol >= 0) {
+                    $dense = [];
+                    for ($i = 0; $i <= $maxCol; $i++) {
+                        $dense[$i] = $rowArr[$i] ?? '';
+                    }
+                    $grid[] = $dense;
+                }
+            }
+
+            return [$sheetName, $grid];
+        } finally {
+            $zip->close();
+        }
+    }
+
+    /**
+     * Identify cellXfs style indices that use Excel date number formats.
+     *
+     * @return array<int>
+     */
+    protected function parseDateStyleIndexes(string|false $stylesXml): array
+    {
+        if ($stylesXml === false) {
+            return [];
+        }
+
+        $xml = @simplexml_load_string($stylesXml);
+        if (! $xml instanceof SimpleXMLElement) {
+            return [];
+        }
+
+        // Built-in Excel date format IDs
+        $dateFmtIds = [14, 15, 16, 17, 18, 19, 20, 21, 22, 45, 46, 47];
+
+        if (isset($xml->numFmts->numFmt)) {
+            foreach ($xml->numFmts->numFmt as $fmt) {
+                $id = (int) ($fmt['numFmtId'] ?? 0);
+                $code = strtolower((string) ($fmt['formatCode'] ?? ''));
+                // Remove quoted literals and color tokens
+                $clean = preg_replace('/"[^"]*"|\[[^\]]*\]/', '', $code);
+                if (preg_match('/[dmy]/', $clean)) {
+                    $dateFmtIds[] = $id;
+                }
+            }
+        }
+
+        $dateStyleIndexes = [];
+        if (isset($xml->cellXfs->xf)) {
+            $i = 0;
+            foreach ($xml->cellXfs->xf as $xf) {
+                $numFmtId = (int) ($xf['numFmtId'] ?? 0);
+                if (in_array($numFmtId, $dateFmtIds, true)) {
+                    $dateStyleIndexes[] = $i;
+                }
+                $i++;
+            }
+        }
+
+        return $dateStyleIndexes;
+    }
+
+    protected function colRefToIndex(string $cellRef): int
+    {
+        if (! preg_match('/^([A-Z]+)/i', $cellRef, $m)) {
+            return -1;
+        }
+        $letters = strtoupper($m[1]);
+        $idx = 0;
+        for ($i = 0; $i < strlen($letters); $i++) {
+            $idx = $idx * 26 + (ord($letters[$i]) - ord('A') + 1);
+        }
+
+        return $idx - 1;
+    }
+
+    protected function excelSerialToDateString(float $serial): ?string
+    {
+        if ($serial < 1 || $serial > 2958465) {
+            return null;
+        }
+        // Excel epoch: 1899-12-30 (accounts for 1900 leap-year bug)
+        try {
+            return Carbon::create(1899, 12, 30, 0, 0, 0, 'UTC')
+                ->addDays((int) floor($serial))
+                ->toDateString();
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    protected function parseDate(mixed $raw, bool $isDob = false): ?string
+    {
+        $val = trim((string) $raw);
+        if ($val === '' || in_array(strtolower($val), ['na', 'n/a', '-', '--'], true)) {
+            return null;
+        }
+
+        if (is_numeric($val)) {
+            $f = (float) $val;
+            if ($f >= 1000 && $f <= 80000) {
+                return $this->excelSerialToDateString($f);
+            }
+            return null;
+        }
+
+        // Normalize dots/slashes
+        $normalized = str_replace('.', '-', $val);
+
+        // Handle DD-MMM-YY like "01-Jan-62" so DOB doesn't jump to 2062
+        if (preg_match('/^(\d{1,2})[-\/\s]([A-Za-z]{3,9})[-\/\s](\d{2})$/', $normalized, $m)) {
+            $yy = (int) $m[3];
+            $currentYy = (int) now()->format('y');
+            $yyyy = ($isDob && $yy > $currentYy) ? (1900 + $yy) : ($yy >= 50 ? 1900 + $yy : 2000 + $yy);
+            $normalized = "{$m[1]}-{$m[2]}-{$yyyy}";
+        }
+
+        $formats = ['Y-m-d', 'd-M-Y', 'j-M-Y', 'd-m-Y', 'd/m/Y', 'j/n/Y', 'm/d/Y'];
+        foreach ($formats as $fmt) {
+            try {
+                $dt = Carbon::createFromFormat($fmt, $normalized);
+                if ($dt !== false) {
+                    return $dt->toDateString();
+                }
+            } catch (\Throwable) {
+            }
+        }
+
+        try {
+            return Carbon::parse($normalized)->toDateString();
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    protected function cleanText(mixed $raw): string
+    {
+        $s = trim((string) $raw);
+        return preg_replace('/\s+/', ' ', $s);
+    }
+
+    protected function cleanMultiline(mixed $raw): string
+    {
+        $s = str_replace(["\r\n", "\r", "\n"], ' ', (string) $raw);
+        return trim(preg_replace('/\s+/', ' ', $s));
+    }
+
+    protected function cleanPhone(mixed $raw): string
+    {
+        $s = trim((string) $raw);
+        // Handle Excel numeric scientific notation or trailing .0
+        if (is_numeric($s) && str_contains($s, '.')) {
+            $s = number_format((float) $s, 0, '', '');
+        }
+        return preg_replace('/\s+/', '', $s);
+    }
+}

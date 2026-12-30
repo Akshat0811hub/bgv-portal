@@ -24,21 +24,28 @@
     <div class="alert-error mb-5">{{ $errors->first() }}</div>
     @endif
 
-    {{-- Bulk CSV Case Creation --}}
-    <details class="card mb-5" @if($errors->has('bulk_csv')) open @endif>
+    {{-- Smart Bulk Excel / CSV Case Creation --}}
+    <details class="card mb-5" @if($errors->has('bulk_csv') || $errors->has('checks')) open @endif>
         <summary class="card-header cursor-pointer flex flex-wrap items-center justify-between gap-2">
             <div>
-                <span class="font-semibold text-[#0f2044]">Bulk Upload Candidates (CSV / Excel)</span>
-                <span class="text-xs text-[#64748b] block mt-0.5">Upload a CSV to create up to 50 candidate cases in 1 click</span>
+                <span class="font-semibold text-[#0f2044]">Smart Bulk Upload (Excel .xlsx / CSV)</span>
+                <span class="text-xs text-[#64748b] block mt-0.5">Upload up to 200 candidates in 1 click — checks in Row 1 (Address, CRC, Aadhaar, PAN, Employment, etc.) are auto-detected!</span>
             </div>
-            <span class="btn-outline btn-sm">Open Bulk Upload ▼</span>
+            <span class="btn-outline btn-sm">Open Excel Upload ▼</span>
         </summary>
         <form method="POST" action="{{ route('client.cases.bulk') }}" enctype="multipart/form-data" class="card-body space-y-4">
             @csrf
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
-                    <label class="form-label">CSV File <span class="text-red-500">*</span></label>
-                    <input type="file" name="bulk_csv" accept=".csv,text/csv" required class="form-input !py-1.5">
+                    <label class="form-label">Excel (.xlsx) or CSV File <span class="text-red-500">*</span></label>
+                    <input type="file" name="bulk_csv" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required class="form-input !py-1.5">
+                </div>
+                <div>
+                    <label class="form-label">Status Import Mode</label>
+                    <select name="status_mode" class="form-select">
+                        <option value="from_sheet" selected>Keep Sheet Status (Done / Report Shared)</option>
+                        <option value="pending">Start Fresh (All Pending)</option>
+                    </select>
                 </div>
                 <div>
                     <label class="form-label">Target TAT (Days)</label>
@@ -46,11 +53,14 @@
                 </div>
             </div>
             <div>
-                <label class="form-label">Select Checks to Apply to All Uploaded Candidates <span class="text-red-500">*</span></label>
+                <label class="form-label">
+                    Additional / Fallback Checks
+                    <span class="text-xs text-[#64748b] font-normal">(Optional if your Excel Row 1 already has check columns; leave unchecked to use only sheet headers)</span>
+                </label>
                 <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-40 overflow-y-auto p-3 rounded-xl border border-slate-200 bg-slate-50">
                     @foreach($checks as $chk)
                         <label class="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
-                            <input type="checkbox" name="checks[]" value="{{ $chk->slug }}" @checked(in_array($chk->slug, $defaultSelected)) class="rounded text-[#0d9488]">
+                            <input type="checkbox" name="checks[]" value="{{ $chk->slug }}" class="rounded text-[#0d9488]">
                             <span class="truncate">{{ $chk->name }}</span>
                         </label>
                     @endforeach
@@ -58,7 +68,7 @@
             </div>
             <div class="flex flex-wrap items-center justify-between gap-3">
                 <a href="{{ asset('bulk-cases-template.csv') }}" download class="btn-outline btn-sm">Download Sample CSV Template</a>
-                <button type="submit" class="btn-teal btn-sm">Create Bulk Cases →</button>
+                <button type="submit" class="btn-teal btn-sm">Import Excel / CSV Cases →</button>
             </div>
         </form>
     </details>
