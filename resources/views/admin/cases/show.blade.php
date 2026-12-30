@@ -375,7 +375,7 @@
 
         {{-- Case Billing / Pricing Editor --}}
         @if(config('features.enterprise_enabled'))
-        <div class="card">
+        <div class="card" x-data="{ mode: 'per_check' }">
             <div class="card-header flex items-center justify-between">
                 <h3 class="font-semibold text-[#0f2044]">Case Billing / Pricing</h3>
                 <span class="text-xs font-bold text-[#0d9488]">₹{{ number_format(($case->total_price_paise ?? 0) / 100, 2) }}</span>
@@ -383,19 +383,24 @@
             <div class="card-body">
                 <form method="POST" action="{{ route('admin.cases.pricing', $case) }}" class="space-y-3">
                     @csrf @method('PATCH')
-                    <div class="grid grid-cols-2 gap-3">
-                        <div>
-                            <label class="form-label">Package (₹)</label>
-                            <input type="number" step="0.01" min="0" name="package_price_rupees"
-                                   value="{{ number_format(($case->package_price_paise ?? 0) / 100, 2, '.', '') }}"
-                                   class="form-input">
-                        </div>
-                        <div>
-                            <label class="form-label">Checks / Add-on (₹)</label>
-                            <input type="number" step="0.01" min="0" name="additional_price_rupees"
-                                   value="{{ number_format(($case->additional_price_paise ?? 0) / 100, 2, '.', '') }}"
-                                   class="form-input">
-                        </div>
+                    <div>
+                        <label class="form-label">Pricing Edit Mode</label>
+                        <select name="pricing_mode" x-model="mode" class="form-select">
+                            <option value="per_check">Per-Check Rate (₹ × {{ $case->checks->count() }} checks)</option>
+                            <option value="total">Edit Full / Total Amount (₹)</option>
+                        </select>
+                    </div>
+                    <div x-show="mode === 'per_check'">
+                        <label class="form-label">Per-Check Rate (₹) <span class="text-xs text-slate-400 font-normal">({{ $case->checks->count() }} checks)</span></label>
+                        <input type="number" step="0.01" min="0" name="per_check_price_rupees"
+                               value="{{ $case->checks->count() > 0 ? number_format((($case->additional_price_paise ?? 0) / $case->checks->count()) / 100, 2, '.', '') : '0.00' }}"
+                               placeholder="e.g. 250" class="form-input">
+                    </div>
+                    <div x-show="mode === 'total'" style="display:none">
+                        <label class="form-label">Full Case Amount (₹ before GST)</label>
+                        <input type="number" step="0.01" min="0" name="total_amount_rupees"
+                               value="{{ number_format((($case->package_price_paise ?? 0) + ($case->additional_price_paise ?? 0)) / 100, 2, '.', '') }}"
+                               placeholder="e.g. 1500" class="form-input">
                     </div>
                     <label class="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
                         <input type="hidden" name="apply_gst" value="0">

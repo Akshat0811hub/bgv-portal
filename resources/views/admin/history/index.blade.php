@@ -26,7 +26,7 @@
                     <th>Organization</th>
                     <th>Active Cases</th>
                     <th>Total Bill</th>
-                    <th>Edit Rate (₹/Check)</th>
+                    <th>Edit Price (Per-Check / Full Total)</th>
                     <th>Date &amp; Time</th>
                     <th class="text-right">Action</th>
                 </tr>
@@ -42,10 +42,14 @@
                     <td class="text-sm font-bold text-[#0f2044]">{{ $batch->cases_count }}</td>
                     <td class="text-sm font-bold text-[#0d9488] whitespace-nowrap">₹{{ number_format(((int) ($batch->cases_sum_total_price_paise ?? 0)) / 100, 2) }}</td>
                     <td>
-                        <form method="POST" action="{{ route('admin.cases.batches.pricing', $batch) }}" class="flex items-center gap-1.5">
+                        <form method="POST" action="{{ route('admin.cases.batches.pricing', $batch) }}" class="flex flex-wrap items-center gap-1.5">
                             @csrf @method('PATCH')
-                            <input type="number" step="0.01" min="0" name="per_check_price_rupees" placeholder="₹/chk" required
-                                   style="width:78px;padding:4px 6px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px;">
+                            <select name="pricing_mode" style="padding:4px 6px;border:1px solid #cbd5e1;border-radius:6px;font-size:11px;background:#fff;">
+                                <option value="per_check">Per Check (₹)</option>
+                                <option value="batch_total">Full Total (₹)</option>
+                            </select>
+                            <input type="number" step="0.01" min="0" name="per_check_price_rupees" placeholder="Amount ₹" required
+                                   style="width:82px;padding:4px 6px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px;">
                             <label class="flex items-center gap-1 text-[11px] text-slate-600 whitespace-nowrap cursor-pointer">
                                 <input type="hidden" name="apply_gst" value="0">
                                 <input type="checkbox" name="apply_gst" value="1" checked class="rounded text-[#0d9488]">

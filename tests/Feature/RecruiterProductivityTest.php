@@ -315,26 +315,42 @@ class RecruiterProductivityTest extends TestCase
             $this->assertSame(18000, $prem->gst_paise);
             $this->assertSame(118000, $prem->total_price_paise);
 
-            // Edit single case price (Prem -> ₹1,500 without GST)
+            // Edit single case price: Per-Check mode (Prem: 4 checks * ₹200 = ₹800) + Full Total mode (₹1,500)
             $this->actingAs($admin)->patch(route('admin.cases.pricing', $prem), [
-                'package_price_rupees'    => 0,
-                'additional_price_rupees' => 1500,
-                'apply_gst'               => 0,
+                'pricing_mode'           => 'per_check',
+                'per_check_price_rupees' => 200,
+                'apply_gst'              => 0,
+            ])->assertRedirect()->assertSessionHas('success');
+            $prem->refresh();
+            $this->assertSame(80000, $prem->total_price_paise);
+
+            $this->actingAs($admin)->patch(route('admin.cases.pricing', $prem), [
+                'pricing_mode'        => 'total',
+                'total_amount_rupees' => 1500,
+                'apply_gst'           => 0,
             ])->assertRedirect()->assertSessionHas('success');
             $prem->refresh();
             $this->assertSame(150000, $prem->total_price_paise);
 
-            // Verify Excel Import History batch was recorded & batch-wide per-check price update works
+            // Verify Excel Import History batch was recorded & both Per-Check + Full Batch Total updates work
             $batch = \App\Models\ExcelImportBatch::where('file_name', 'pestshields.xlsx')->firstOrFail();
             $this->assertSame(4, $batch->cases_count);
             $this->assertSame($batch->id, $rajiv->import_batch_id);
 
             $this->actingAs($admin)->patch(route('admin.cases.batches.pricing', $batch), [
+                'pricing_mode'           => 'per_check',
                 'per_check_price_rupees' => 300,
                 'apply_gst'              => 0,
             ])->assertRedirect()->assertSessionHas('success');
             $prem->refresh();
             $this->assertSame(120000, $prem->total_price_paise); // 4 checks * ₹300 = ₹1,200
+
+            $this->actingAs($admin)->patch(route('admin.cases.batches.pricing', $batch), [
+                'pricing_mode'           => 'batch_total',
+                'per_check_price_rupees' => 10000,
+                'apply_gst'              => 0,
+            ])->assertRedirect()->assertSessionHas('success');
+            $this->assertSame(1000000, (int) $batch->cases()->sum('total_price_paise')); // Exact ₹10,000 across batch
 
             $this->actingAs($admin)->delete(route('admin.cases.batches.destroy', $batch))
                 ->assertRedirect()->assertSessionHas('success');
