@@ -87,6 +87,16 @@ class Cases extends Model
                     $table->unsignedBigInteger('import_batch_id')->nullable()->index();
                 });
             }
+            if (! \Illuminate\Support\Facades\Schema::hasTable('activity_logs')) {
+                \Illuminate\Support\Facades\Schema::create('activity_logs', function (\Illuminate\Database\Schema\Blueprint $table) {
+                    $table->id();
+                    $table->unsignedBigInteger('user_id')->nullable()->index();
+                    $table->string('action', 50)->index();
+                    $table->string('title', 255);
+                    $table->text('details')->nullable();
+                    $table->timestamps();
+                });
+            }
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::warning('Cases::ensureSchemaColumns skipped: ' . $e->getMessage());
         }

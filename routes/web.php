@@ -51,6 +51,7 @@ Route::middleware('auth')->group(function () {
 // ── Admin routes ──────────────────────────────────────────────────────────────
 Route::middleware(['auth', AdminMiddleware::class])->prefix('admin')->name('admin.')->group(function () {
     Route::get('/dashboard', [AdminDashboard::class, 'index'])->name('dashboard');
+    Route::get('/history', [\App\Http\Controllers\Admin\HistoryController::class, 'index'])->name('history.index');
     Route::get('/billing', [BillingController::class, 'index'])->name('billing.index');
     Route::post('/billing/invoices', [BillingController::class, 'invoice'])->name('billing.invoice');
     Route::put('/billing/invoices/{invoice}', [BillingController::class, 'updateInvoice'])->name('billing.invoice.update');

@@ -207,6 +207,15 @@ trait HandlesBulkCasesAndZip
 
         $batch->update(['cases_count' => $created]);
 
+        $orgLabel = $organization ? " for {$organization->name}" : '';
+        $checksSummary = implode(', ', array_map(fn ($s) => ucwords(str_replace('_', ' ', $s)), $batch->detected_checks ?? []));
+        \App\Models\ActivityLog::record(
+            'bulk_imported',
+            "Imported {$created} " . Str::plural('case', $created) . " from {$batch->file_name}{$orgLabel}",
+            $checksSummary !== '' ? "Checks: {$checksSummary}" : null,
+            $createdByUserId,
+        );
+
         return [
             'created'         => $created,
             'detected_checks' => $detectedSlugs,

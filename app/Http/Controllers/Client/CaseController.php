@@ -168,6 +168,12 @@ class CaseController extends Controller
         $case->uploadToken()->create(['token' => $token, 'expires_at' => now()->addDays(7)]);
         $case->load('uploadToken');
 
+        \App\Models\ActivityLog::record(
+            'case_created',
+            "Created case {$case->case_number} for {$case->candidate_name}",
+            $case->clientOrganization ? "Organization: {$case->clientOrganization->name}" : null,
+        );
+
         return redirect()->route('client.cases.show', $case)
             ->with('success', 'Case created successfully! Upload link is ready below. Click "Send Upload Link" to email it to the candidate.');
     }
@@ -333,6 +339,11 @@ class CaseController extends Controller
             $case->checks()->delete();
             $case->delete();
         });
+
+        \App\Models\ActivityLog::record(
+            'case_deleted',
+            "Deleted case {$caseNumber} ({$candidateName})",
+        );
 
         return redirect()->route('client.cases.index')
             ->with('success', "Case {$caseNumber} ({$candidateName}) has been deleted.");

@@ -318,6 +318,13 @@ class RecruiterProductivityTest extends TestCase
                 'case_ids' => [$candA->id, $candB->id],
             ])->assertRedirect()->assertSessionHas('success');
             $this->assertDatabaseCount('cases', 0);
+
+            // Verify Admin History page renders recorded imports & deletions
+            $this->actingAs($admin)->get(route('admin.history.index'))
+                ->assertOk()
+                ->assertSee('Activity &amp; Import History', false)
+                ->assertSee('pestshields.xlsx')
+                ->assertSee('Bulk Deleted');
         } finally {
             @unlink($pestPath);
         }

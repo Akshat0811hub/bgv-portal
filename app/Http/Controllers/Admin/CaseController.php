@@ -179,6 +179,12 @@ class CaseController extends Controller
         $case->uploadToken()->create(['token' => $token, 'expires_at' => now()->addDays(7)]);
         $case->load('uploadToken');
 
+        \App\Models\ActivityLog::record(
+            'case_created',
+            "Created case {$case->case_number} for {$case->candidate_name}",
+            $case->clientOrganization ? "Organization: {$case->clientOrganization->name}" : null,
+        );
+
         return redirect()->route('admin.cases.show', $case)
             ->with('success', 'Case created successfully! Upload link is ready below. Click "Send Upload Link" to email it to the candidate.');
     }
@@ -272,12 +278,19 @@ class CaseController extends Controller
             }
         });
 
+        \App\Models\ActivityLog::record(
+            'bulk_deleted',
+            "Bulk deleted {$count} selected " . Str::plural('case', $count),
+            'Case numbers: ' . $cases->pluck('case_number')->take(10)->implode(', ') . ($count > 10 ? '…' : ''),
+        );
+
         return back()->with('success', "Deleted {$count} selected " . Str::plural('case', $count) . ' permanently.');
     }
 
     public function destroyImportBatch(ExcelImportBatch $batch)
     {
         $fileName = $batch->file_name;
+        $orgName = $batch->clientOrganization?->name;
         $deletedCount = 0;
 
         DB::transaction(function () use ($batch, &$deletedCount) {
@@ -291,6 +304,12 @@ class CaseController extends Controller
             }
             $batch->delete();
         });
+
+        \App\Models\ActivityLog::record(
+            'batch_deleted',
+            "Deleted Excel import '{$fileName}' ({$deletedCount} " . Str::plural('case', $deletedCount) . ')',
+            $orgName ? "Organization: {$orgName}" : null,
+        );
 
         return back()->with('success', "Deleted Excel import '{$fileName}' along with {$deletedCount} " . Str::plural('case', $deletedCount) . '.');
     }
@@ -454,6 +473,11 @@ class CaseController extends Controller
             $case->checks()->delete();
             $case->delete();
         });
+
+        \App\Models\ActivityLog::record(
+            'case_deleted',
+            "Deleted case {$caseNumber} ({$candidateName})",
+        );
 
         return redirect()->route('admin.cases.index')
             ->with('success', "Case {$caseNumber} ({$candidateName}) has been deleted.");

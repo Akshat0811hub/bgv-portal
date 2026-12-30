@@ -1,0 +1,135 @@
+<x-layouts.app title="History">
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Activity &amp; Import History</h1>
+        <p class="page-subtitle">Track all bulk Excel/CSV imports, added cases, and deletions — delete any uploaded Excel batch in 1 click</p>
+    </div>
+    <a href="{{ route('admin.cases.create') }}" class="btn-primary">
+        + New Case / Excel Upload
+    </a>
+</div>
+
+{{-- Section 1: Uploaded Excel / CSV Batches --}}
+<div class="card mb-6">
+    <div class="card-header flex flex-wrap items-center justify-between gap-2">
+        <div>
+            <h2 class="font-semibold text-[#0f2044]">Uploaded Excel / CSV Batches ({{ $importBatches->count() }})</h2>
+            <p class="text-xs text-[#64748b] mt-0.5">Delete any Excel batch to remove all cases imported from that sheet</p>
+        </div>
+    </div>
+    <div class="table-wrap border-0">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>File Name</th>
+                    <th>Organization</th>
+                    <th>Active Cases</th>
+                    <th>Detected Checks</th>
+                    <th>Uploaded By</th>
+                    <th>Date &amp; Time</th>
+                    <th class="text-right">Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                @forelse($importBatches as $batch)
+                <tr>
+                    <td class="font-semibold text-sm text-[#0f2044]">{{ $batch->file_name }}</td>
+                    <td class="text-sm text-[#475569]">{{ $batch->clientOrganization->name ?? '—' }}</td>
+                    <td class="text-sm font-bold text-[#0f2044]">{{ $batch->cases_count }}</td>
+                    <td class="text-xs text-[#64748b]">
+                        {{ collect($batch->detected_checks ?? [])->map(fn ($s) => ucwords(str_replace('_', ' ', $s)))->implode(', ') ?: '—' }}
+                    </td>
+                    <td class="text-xs text-[#475569]">{{ $batch->importedBy->name ?? 'System' }}</td>
+                    <td class="text-xs text-[#64748b] whitespace-nowrap">{{ $batch->created_at->format('d M Y, h:i A') }}</td>
+                    <td class="text-right">
+                        <form method="POST" action="{{ route('admin.cases.batches.destroy', $batch) }}"
+                              onsubmit="return confirm('Delete Excel import {{ addslashes($batch->file_name) }} and all {{ $batch->cases_count }} associated cases permanently?');">
+                            @csrf @method('DELETE')
+                            <button type="submit"
+                                    style="background:#fef2f2;color:#dc2626;border:1px solid #fecaca;padding:6px 12px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;">
+                                Delete Batch ({{ $batch->cases_count }})
+                            </button>
+                        </form>
+                    </td>
+                </tr>
+                @empty
+                <tr>
+                    <td colspan="7" class="text-center py-10 text-sm text-[#64748b]">
+                        No Excel/CSV uploads recorded yet.
+                    </td>
+                </tr>
+                @endforelse
+            </tbody>
+        </table>
+    </div>
+</div>
+
+{{-- Section 2: Activity Log --}}
+<div class="card">
+    <div class="card-header flex flex-wrap items-center justify-between gap-3">
+        <div>
+            <h2 class="font-semibold text-[#0f2044]">Activity Log</h2>
+            <p class="text-xs text-[#64748b] mt-0.5">Chronological log of added cases, bulk imports, and deletions</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 text-xs">
+            <a href="{{ route('admin.history.index') }}"
+               class="{{ $filter === '' ? 'btn-primary btn-sm' : 'btn-outline btn-sm' }}">All</a>
+            <a href="{{ route('admin.history.index', ['action' => 'imports']) }}"
+               class="{{ $filter === 'imports' ? 'btn-primary btn-sm' : 'btn-outline btn-sm' }}">Bulk Imports</a>
+            <a href="{{ route('admin.history.index', ['action' => 'created']) }}"
+               class="{{ $filter === 'created' ? 'btn-primary btn-sm' : 'btn-outline btn-sm' }}">Added Cases</a>
+            <a href="{{ route('admin.history.index', ['action' => 'deleted']) }}"
+               class="{{ $filter === 'deleted' ? 'btn-primary btn-sm' : 'btn-outline btn-sm' }}">Deleted</a>
+        </div>
+    </div>
+    <div class="table-wrap border-0">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Action</th>
+                    <th>Summary</th>
+                    <th>Details</th>
+                    <th>By</th>
+                    <th>Date &amp; Time</th>
+                </tr>
+            </thead>
+            <tbody>
+                @forelse($logs as $log)
+                @php
+                    $badge = match ($log->action) {
+                        'bulk_imported' => ['label' => 'Bulk Import', 'bg' => '#ecfdf5', 'color' => '#047857', 'border' => '#a7f3d0'],
+                        'case_created'  => ['label' => 'Case Added',  'bg' => '#eff6ff', 'color' => '#1d4ed8', 'border' => '#bfdbfe'],
+                        'batch_deleted' => ['label' => 'Excel Deleted','bg' => '#fef2f2', 'color' => '#b91c1c', 'border' => '#fecaca'],
+                        'bulk_deleted'  => ['label' => 'Bulk Deleted', 'bg' => '#fef2f2', 'color' => '#b91c1c', 'border' => '#fecaca'],
+                        'case_deleted'  => ['label' => 'Case Deleted', 'bg' => '#fff7ed', 'color' => '#c2410c', 'border' => '#fed7aa'],
+                        default         => ['label' => ucwords(str_replace('_', ' ', $log->action)), 'bg' => '#f1f5f9', 'color' => '#334155', 'border' => '#cbd5e1'],
+                    };
+                @endphp
+                <tr>
+                    <td>
+                        <span style="display:inline-block;padding:3px 10px;border-radius:9999px;font-size:11px;font-weight:700;background:{{ $badge['bg'] }};color:{{ $badge['color'] }};border:1px solid {{ $badge['border'] }};white-space:nowrap;">
+                            {{ $badge['label'] }}
+                        </span>
+                    </td>
+                    <td class="font-semibold text-sm text-[#0f2044]">{{ $log->title }}</td>
+                    <td class="text-xs text-[#64748b]">{{ $log->details ?: '—' }}</td>
+                    <td class="text-xs text-[#475569] whitespace-nowrap">{{ $log->user->name ?? 'System' }}</td>
+                    <td class="text-xs text-[#64748b] whitespace-nowrap">{{ $log->created_at->format('d M Y, h:i A') }}</td>
+                </tr>
+                @empty
+                <tr>
+                    <td colspan="5" class="text-center py-12 text-sm text-[#64748b]">
+                        No activity recorded yet. New imports, case additions, and deletions will appear here automatically.
+                    </td>
+                </tr>
+                @endforelse
+            </tbody>
+        </table>
+    </div>
+    @if($logs->hasPages())
+    <div class="px-6 py-4 border-t border-[#e2e8f0]">{{ $logs->links() }}</div>
+    @endif
+</div>
+
+</x-layouts.app>
