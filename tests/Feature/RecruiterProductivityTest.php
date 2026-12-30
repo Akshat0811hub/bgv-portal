@@ -288,8 +288,13 @@ class RecruiterProductivityTest extends TestCase
 
             $rajiv = Cases::where('candidate_name', 'Rajiv Kumar')->with('checks')->firstOrFail();
             $this->assertSame('Completed - Green (Clear)', $rajiv->status);
+            $this->assertEqualsCanonicalizing(['address_verification', 'court_record_check', 'police_verification', 'pan_card'], $rajiv->checks->pluck('check_type')->all());
             $this->assertSame('Clear', $rajiv->checks->firstWhere('check_type', 'police_verification')->status);
             $this->assertSame('805130', $rajiv->checks->firstWhere('check_type', 'address_verification')->form_data['Current Address']['pincode'] ?? null);
+
+            $beermani = Cases::where('candidate_name', 'Beermani Kumar')->with('checks')->firstOrFail();
+            $this->assertEqualsCanonicalizing(['aadhaar_card', 'address_verification', 'court_record_check', 'police_verification', 'pan_card'], $beermani->checks->pluck('check_type')->all());
+            $this->assertSame('954363923844', $beermani->checks->firstWhere('check_type', 'aadhaar_card')->form_data['_self']['aadhaar_number'] ?? null);
 
             $abhishek = Cases::where('candidate_name', 'Abhishek Kumar')->with('checks')->firstOrFail();
             $this->assertSame(['police_verification'], $abhishek->checks->pluck('check_type')->all());

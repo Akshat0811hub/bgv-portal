@@ -601,15 +601,15 @@ class SmartExcelImporter
             }
         }
 
-        // Aadhaar Card
-        if (preg_match('/\b(aadhaar|aadhar|adhar|uidai)\b/', $h) && ! preg_match('/(no|number)$/', $norm)) {
+        // Aadhaar Card (matches "Aadhaar", "Aadhaar Card", "Aadhaar No", "Aadhaar Number", "Adhar", etc.)
+        if (preg_match('/\b(aadhaar|aadhar|adhar|uidai)\b/', $h)) {
             if ($has('aadhaar_card')) {
                 return ['slug' => 'aadhaar_card', 'mode' => null];
             }
         }
 
-        // PAN Card
-        if (($norm === 'pan' || preg_match('/\bpan\s*(card|verif|check)\b/', $h)) && ! preg_match('/(no|number)$/', $norm)) {
+        // PAN Card (matches "PAN", "PAN Card", "PAN No", "PAN Number", "PAN Verification")
+        if ($norm === 'pan' || preg_match('/\bpan\s*(card|verif|check|no|number)\b/', $h)) {
             if ($has('pan_card')) {
                 return ['slug' => 'pan_card', 'mode' => null];
             }
