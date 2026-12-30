@@ -202,6 +202,8 @@ class CaseController extends Controller
             'tat_days'               => 'nullable|integer|min:1|max:60',
             'status_mode'            => 'nullable|in:from_sheet,pending',
             'per_check_price_rupees' => 'nullable|numeric|min:0|max:100000',
+            'check_prices'           => 'nullable|array',
+            'check_prices.*'         => 'nullable|numeric|min:0|max:100000',
             'apply_gst'              => 'nullable|boolean',
         ]);
 
@@ -221,6 +223,12 @@ class CaseController extends Controller
             $perCheckPaise = array_key_exists('per_check_price_rupees', $data) && $data['per_check_price_rupees'] !== null && $data['per_check_price_rupees'] !== ''
                 ? (int) round(((float) $data['per_check_price_rupees']) * 100)
                 : null;
+            $perCheckPricesBySlug = [];
+            foreach ((array) ($data['check_prices'] ?? []) as $slug => $rupees) {
+                if ($rupees !== null && $rupees !== '' && in_array($slug, $validSlugs, true)) {
+                    $perCheckPricesBySlug[$slug] = (int) round(((float) $rupees) * 100);
+                }
+            }
             $applyGst = $request->has('apply_gst') ? (bool) $request->boolean('apply_gst') : true;
 
             $result = $this->importBulkCasesFromFile(
@@ -233,6 +241,7 @@ class CaseController extends Controller
                 autoApproveBill: true,
                 perCheckPricePaise: $perCheckPaise,
                 applyGst: $applyGst,
+                perCheckPricesBySlug: $perCheckPricesBySlug,
             );
         } catch (\Illuminate\Validation\ValidationException $e) {
             throw $e;
@@ -332,6 +341,8 @@ class CaseController extends Controller
         $data = $request->validate([
             'pricing_mode'            => 'nullable|in:per_check,total',
             'per_check_price_rupees'  => 'nullable|numeric|min:0|max:100000',
+            'check_prices'            => 'nullable|array',
+            'check_prices.*'          => 'nullable|numeric|min:0|max:100000',
             'package_price_rupees'    => 'nullable|numeric|min:0|max:1000000',
             'additional_price_rupees' => 'nullable|numeric|min:0|max:1000000',
             'total_amount_rupees'     => 'nullable|numeric|min:0|max:10000000',
@@ -343,13 +354,29 @@ class CaseController extends Controller
         $applyGst = (bool) $request->boolean('apply_gst');
 
         if ($mode === 'per_check') {
-            $perCheckPaise = (int) round(((float) ($data['per_check_price_rupees'] ?? 0)) * 100);
             $case->load('checks');
+            $checkPricesInput = (array) ($data['check_prices'] ?? []);
+            $flatPerCheckPaise = isset($data['per_check_price_rupees']) && $data['per_check_price_rupees'] !== ''
+                ? (int) round(((float) $data['per_check_price_rupees']) * 100)
+                : null;
+
+            $additionalPaise = 0;
             foreach ($case->checks as $chk) {
-                $chk->update(['is_additional' => true, 'price_paise' => $perCheckPaise]);
+                $keyById = (string) $chk->id;
+                $keyBySlug = (string) $chk->check_type;
+                if (array_key_exists($keyById, $checkPricesInput) && $checkPricesInput[$keyById] !== null && $checkPricesInput[$keyById] !== '') {
+                    $paise = (int) round(((float) $checkPricesInput[$keyById]) * 100);
+                } elseif (array_key_exists($keyBySlug, $checkPricesInput) && $checkPricesInput[$keyBySlug] !== null && $checkPricesInput[$keyBySlug] !== '') {
+                    $paise = (int) round(((float) $checkPricesInput[$keyBySlug]) * 100);
+                } elseif ($flatPerCheckPaise !== null) {
+                    $paise = $flatPerCheckPaise;
+                } else {
+                    $paise = (int) ($chk->price_paise ?? 0);
+                }
+                $chk->update(['is_additional' => true, 'price_paise' => max(0, $paise)]);
+                $additionalPaise += max(0, $paise);
             }
             $packagePaise = 0;
-            $additionalPaise = $case->checks->count() * $perCheckPaise;
             $subtotal = $additionalPaise;
             $gstPaise = $applyGst ? (int) round($subtotal * 0.18) : 0;
             $newTotal = $subtotal + $gstPaise;
@@ -388,19 +415,34 @@ class CaseController extends Controller
     {
         Cases::ensureSchemaColumns();
         $data = $request->validate([
-            'pricing_mode'           => 'nullable|in:per_check,batch_total',
-            'per_check_price_rupees' => 'required|numeric|min:0|max:10000000',
+            'pricing_mode'           => 'nullable|in:per_check_custom,per_check,batch_total',
+            'per_check_price_rupees' => 'nullable|numeric|min:0|max:10000000',
+            'check_prices'           => 'nullable|array',
+            'check_prices.*'         => 'nullable|numeric|min:0|max:100000',
             'apply_gst'              => 'nullable|boolean',
         ]);
 
         $mode = (string) ($data['pricing_mode'] ?? 'per_check');
-        $enteredPaise = (int) round(((float) $data['per_check_price_rupees']) * 100);
+        $enteredPaise = isset($data['per_check_price_rupees']) && $data['per_check_price_rupees'] !== ''
+            ? (int) round(((float) $data['per_check_price_rupees']) * 100)
+            : 0;
+        $customCheckPricesPaise = [];
+        foreach ((array) ($data['check_prices'] ?? []) as $slug => $rupees) {
+            if ($rupees !== null && $rupees !== '') {
+                $customCheckPricesPaise[(string) $slug] = (int) round(((float) $rupees) * 100);
+            }
+        }
+
+        if ($mode === 'per_check_custom' && empty($customCheckPricesPaise)) {
+            return back()->withErrors(['bulk_csv' => 'Please enter at least one check price to update the batch.']);
+        }
+
         $applyGst = (bool) $request->boolean('apply_gst');
         $deltaByOrg = [];
         $newGrandTotal = 0;
         $updatedCases = 0;
 
-        DB::transaction(function () use ($batch, $mode, $enteredPaise, $applyGst, &$deltaByOrg, &$newGrandTotal, &$updatedCases) {
+        DB::transaction(function () use ($batch, $mode, $enteredPaise, $customCheckPricesPaise, $applyGst, &$deltaByOrg, &$newGrandTotal, &$updatedCases) {
             $cases = $batch->cases()->with('checks')->get();
             $caseCount = $cases->count();
             if ($caseCount === 0) {
@@ -413,6 +455,36 @@ class CaseController extends Controller
                 foreach ($cases as $idx => $case) {
                     $oldTotal = (int) ($case->total_price_paise ?? 0);
                     $subtotal = $basePerCase + ($idx === 0 ? $remainder : 0);
+                    $gstPaise = $applyGst ? (int) round($subtotal * 0.18) : 0;
+                    $newTotal = $subtotal + $gstPaise;
+
+                    $case->update([
+                        'package_price_paise'    => 0,
+                        'additional_price_paise' => $subtotal,
+                        'gst_paise'              => $gstPaise,
+                        'total_price_paise'      => $newTotal,
+                    ]);
+
+                    if ($case->client_organization_id) {
+                        $deltaByOrg[$case->client_organization_id] = ($deltaByOrg[$case->client_organization_id] ?? 0) + ($newTotal - $oldTotal);
+                    }
+                    $newGrandTotal += $newTotal;
+                    $updatedCases++;
+                }
+            } elseif ($mode === 'per_check_custom') {
+                foreach ($cases as $case) {
+                    $oldTotal = (int) ($case->total_price_paise ?? 0);
+                    $subtotal = 0;
+                    foreach ($case->checks as $chk) {
+                        $paise = array_key_exists($chk->check_type, $customCheckPricesPaise)
+                            ? max(0, $customCheckPricesPaise[$chk->check_type])
+                            : (int) ($chk->price_paise ?? 0);
+                        $chk->update([
+                            'is_additional' => true,
+                            'price_paise'   => $paise,
+                        ]);
+                        $subtotal += $paise;
+                    }
                     $gstPaise = $applyGst ? (int) round($subtotal * 0.18) : 0;
                     $newTotal = $subtotal + $gstPaise;
 
@@ -463,17 +535,19 @@ class CaseController extends Controller
             \App\Models\MonthlyInvoice::adjustOrgInvoice((int) $orgId, (int) $delta);
         }
 
-        $modeDesc = $mode === 'batch_total'
-            ? 'Full Batch Subtotal ₹' . number_format($enteredPaise / 100, 2)
-            : '₹' . number_format($enteredPaise / 100, 2) . '/check';
+        $modeDesc = match ($mode) {
+            'batch_total'      => 'Full Batch Subtotal ₹' . number_format($enteredPaise / 100, 2),
+            'per_check_custom' => 'Custom Per-Check Rates (' . collect($customCheckPricesPaise)->map(fn ($p, $s) => ucwords(str_replace('_', ' ', $s)) . ' ₹' . number_format($p / 100, 0))->implode(', ') . ')',
+            default            => '₹' . number_format($enteredPaise / 100, 2) . '/check',
+        };
 
         \App\Models\ActivityLog::record(
             'pricing_updated',
-            "Updated pricing for Excel batch '{$batch->file_name}' ({$updatedCases} cases · {$modeDesc})",
-            'New Batch Total: ₹' . number_format($newGrandTotal / 100, 2) . ($applyGst ? ' (incl. 18% GST)' : ' (No GST)'),
+            "Updated pricing for Excel batch '{$batch->file_name}' ({$updatedCases} cases)",
+            "{$modeDesc} · New Batch Total: ₹" . number_format($newGrandTotal / 100, 2) . ($applyGst ? ' (incl. 18% GST)' : ' (No GST)'),
         );
 
-        return back()->with('success', "Updated {$updatedCases} cases in '{$batch->file_name}' ({$modeDesc}). New Batch Total: ₹" . number_format($newGrandTotal / 100, 2) . '.');
+        return back()->with('success', "Updated {$updatedCases} cases in '{$batch->file_name}'. New Batch Total: ₹" . number_format($newGrandTotal / 100, 2) . '.');
     }
 
     public function emailReport(Cases $case)

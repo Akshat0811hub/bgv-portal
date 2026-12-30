@@ -42,23 +42,37 @@
                     <td class="text-sm font-bold text-[#0f2044]">{{ $batch->cases_count }}</td>
                     <td class="text-sm font-bold text-[#0d9488] whitespace-nowrap">₹{{ number_format(((int) ($batch->cases_sum_total_price_paise ?? 0)) / 100, 2) }}</td>
                     <td>
-                        <form method="POST" action="{{ route('admin.cases.batches.pricing', $batch) }}" class="flex flex-wrap items-center gap-1.5">
+                        <form method="POST" action="{{ route('admin.cases.batches.pricing', $batch) }}" class="space-y-1.5" x-data="{ bmode: 'per_check_custom' }">
                             @csrf @method('PATCH')
-                            <select name="pricing_mode" style="padding:4px 6px;border:1px solid #cbd5e1;border-radius:6px;font-size:11px;background:#fff;">
-                                <option value="per_check">Per Check (₹)</option>
-                                <option value="batch_total">Full Total (₹)</option>
-                            </select>
-                            <input type="number" step="0.01" min="0" name="per_check_price_rupees" placeholder="Amount ₹" required
-                                   style="width:82px;padding:4px 6px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px;">
-                            <label class="flex items-center gap-1 text-[11px] text-slate-600 whitespace-nowrap cursor-pointer">
-                                <input type="hidden" name="apply_gst" value="0">
-                                <input type="checkbox" name="apply_gst" value="1" checked class="rounded text-[#0d9488]">
-                                <span>GST</span>
-                            </label>
-                            <button type="submit"
-                                    style="background:#f0fdfa;color:#0f766e;border:1px solid #99f6e4;padding:4px 8px;border-radius:6px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;">
-                                Update ₹
-                            </button>
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <select name="pricing_mode" x-model="bmode" style="padding:4px 6px;border:1px solid #cbd5e1;border-radius:6px;font-size:11px;background:#fff;">
+                                    <option value="per_check_custom">Each Check (₹)</option>
+                                    <option value="per_check">Same / Check (₹)</option>
+                                    <option value="batch_total">Full Total (₹)</option>
+                                </select>
+                                <input x-show="bmode !== 'per_check_custom'" type="number" step="0.01" min="0" name="per_check_price_rupees" placeholder="Amount ₹"
+                                       style="display:none;width:82px;padding:4px 6px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px;">
+                                <label class="flex items-center gap-1 text-[11px] text-slate-600 whitespace-nowrap cursor-pointer">
+                                    <input type="hidden" name="apply_gst" value="0">
+                                    <input type="checkbox" name="apply_gst" value="1" checked class="rounded text-[#0d9488]">
+                                    <span>GST</span>
+                                </label>
+                                <button type="submit"
+                                        style="background:#f0fdfa;color:#0f766e;border:1px solid #99f6e4;padding:4px 8px;border-radius:6px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;">
+                                    Update ₹
+                                </button>
+                            </div>
+                            @if(!empty($batch->detected_checks))
+                            <div x-show="bmode === 'per_check_custom'" class="flex flex-wrap gap-1.5 pt-1">
+                                @foreach($batch->detected_checks as $slug)
+                                    <div style="display:flex;align-items:center;gap:4px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:2px 6px;">
+                                        <span style="font-size:10px;font-weight:600;color:#334155;">{{ ucwords(str_replace('_', ' ', $slug)) }}</span>
+                                        <input type="number" step="0.01" min="0" name="check_prices[{{ $slug }}]" placeholder="₹"
+                                               style="width:58px;padding:2px 4px;border:1px solid #cbd5e1;border-radius:4px;font-size:11px;background:#fff;">
+                                    </div>
+                                @endforeach
+                            </div>
+                            @endif
                         </form>
                     </td>
                     <td class="text-xs text-[#64748b] whitespace-nowrap">{{ $batch->created_at->format('d M Y, h:i A') }}</td>

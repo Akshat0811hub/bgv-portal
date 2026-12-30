@@ -26,7 +26,7 @@
             </div>
             <span class="btn-outline btn-sm">Open Excel Upload ▼</span>
         </summary>
-        <form method="POST" action="{{ route('admin.cases.bulk') }}" enctype="multipart/form-data" class="card-body space-y-4">
+        <form method="POST" action="{{ route('admin.cases.bulk') }}" enctype="multipart/form-data" class="card-body space-y-4" x-data="{ priceMode: 'flat' }">
             @csrf
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 <div>
@@ -58,15 +58,38 @@
                     <input type="number" name="tat_days" value="7" min="1" max="60" class="form-input">
                 </div>
                 <div>
-                    <label class="form-label">Per-Check Price (₹) <span class="text-xs text-slate-400 font-normal">(Optional)</span></label>
+                    <label class="form-label">Billing / Pricing Mode</label>
                     <div class="flex items-center gap-2">
-                        <input type="number" step="0.01" min="0" name="per_check_price_rupees" value="{{ old('per_check_price_rupees') }}" placeholder="e.g. 250" class="form-input">
+                        <select x-model="priceMode" class="form-select">
+                            <option value="flat">Same Rate / Default</option>
+                            <option value="per_check">Per-Check Price (Aadhaar, PAN, Police…)</option>
+                        </select>
                         <label class="flex items-center gap-1 text-xs text-slate-700 whitespace-nowrap cursor-pointer">
                             <input type="hidden" name="apply_gst" value="0">
                             <input type="checkbox" name="apply_gst" value="1" checked class="rounded text-[#0d9488]">
                             <span>+18% GST</span>
                         </label>
                     </div>
+                </div>
+            </div>
+
+            <div x-show="priceMode === 'flat'" class="max-w-xs">
+                <label class="form-label">Flat Per-Check Price (₹) <span class="text-xs text-slate-400 font-normal">(Optional)</span></label>
+                <input type="number" step="0.01" min="0" name="per_check_price_rupees" value="{{ old('per_check_price_rupees') }}" placeholder="e.g. 250 (leave blank for default)" class="form-input">
+            </div>
+
+            <div x-show="priceMode === 'per_check'" style="display:none;background:#f0fdfa;border:1px solid #99f6e4;border-radius:12px;padding:12px;">
+                <div class="text-xs font-bold text-[#0f2044] mb-2">Enter Price (₹) for Each Check — Portal will auto-total every candidate based on their checks!</div>
+                <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
+                    @foreach($checks as $chk)
+                        <div class="bg-white rounded-lg p-2 border border-slate-200">
+                            <label class="block text-[11px] font-semibold text-[#0f2044] truncate mb-1" title="{{ $chk->name }}">{{ $chk->name }}</label>
+                            <input type="number" step="0.01" min="0" name="check_prices[{{ $chk->slug }}]"
+                                   value="{{ old('check_prices.' . $chk->slug) }}"
+                                   placeholder="₹ e.g. {{ (int) (($chk->standard_price_paise ?? 20000) / 100) }}"
+                                   class="form-input !py-1 !text-xs">
+                        </div>
+                    @endforeach
                 </div>
             </div>
             <div>

@@ -390,11 +390,17 @@
                             <option value="total">Edit Full / Total Amount (₹)</option>
                         </select>
                     </div>
-                    <div x-show="mode === 'per_check'">
-                        <label class="form-label">Per-Check Rate (₹) <span class="text-xs text-slate-400 font-normal">({{ $case->checks->count() }} checks)</span></label>
-                        <input type="number" step="0.01" min="0" name="per_check_price_rupees"
-                               value="{{ $case->checks->count() > 0 ? number_format((($case->additional_price_paise ?? 0) / $case->checks->count()) / 100, 2, '.', '') : '0.00' }}"
-                               placeholder="e.g. 250" class="form-input">
+                    <div x-show="mode === 'per_check'" class="space-y-2">
+                        <div class="text-[11px] font-semibold text-[#64748b]">Set price (₹) for each check on this candidate:</div>
+                        @foreach($case->checks as $chk)
+                            <div class="flex items-center justify-between gap-2 bg-[#f8fafc] border border-slate-200 rounded-lg px-2.5 py-1.5">
+                                <label class="text-xs font-medium text-[#0f2044] truncate" title="{{ $chk->display_name }}">{{ $chk->display_name }}</label>
+                                <input type="number" step="0.01" min="0" name="check_prices[{{ $chk->id }}]"
+                                       value="{{ number_format(($chk->price_paise ?? 0) / 100, 2, '.', '') }}"
+                                       placeholder="₹"
+                                       style="width:92px;padding:4px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px;text-align:right;background:#fff;">
+                            </div>
+                        @endforeach
                     </div>
                     <div x-show="mode === 'total'" style="display:none">
                         <label class="form-label">Full Case Amount (₹ before GST)</label>

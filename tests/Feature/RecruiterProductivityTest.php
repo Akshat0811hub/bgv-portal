@@ -282,11 +282,17 @@ class RecruiterProductivityTest extends TestCase
             $upload = new UploadedFile($pestPath, 'pestshields.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', null, true);
 
             $this->actingAs($admin)->post(route('admin.cases.bulk'), [
-                'new_organization_name'  => 'Pestshields',
-                'bulk_csv'               => $upload,
-                'status_mode'            => 'from_sheet',
-                'per_check_price_rupees' => 250,
-                'apply_gst'              => 1,
+                'new_organization_name' => 'Pestshields',
+                'bulk_csv'              => $upload,
+                'status_mode'           => 'from_sheet',
+                'check_prices'          => [
+                    'aadhaar_card'         => 100,
+                    'pan_card'             => 200,
+                    'police_verification'  => 500,
+                    'address_verification' => 300,
+                    'court_record_check'   => 250,
+                ],
+                'apply_gst'             => 1,
             ])->assertRedirect(route('admin.cases.index'))->assertSessionHas('success');
 
             $rajiv = Cases::where('candidate_name', 'Rajiv Kumar')->with('checks')->firstOrFail();
@@ -302,8 +308,10 @@ class RecruiterProductivityTest extends TestCase
             $abhishek = Cases::where('candidate_name', 'Abhishek Kumar')->with('checks')->firstOrFail();
             $this->assertSame(['police_verification'], $abhishek->checks->pluck('check_type')->all());
             $this->assertSame('2002-06-12', $abhishek->checks->first()->form_data['_self']['dob'] ?? null);
+            $this->assertSame(50000, $abhishek->additional_price_paise); // Police ₹500
+            $this->assertSame(59000, $abhishek->total_price_paise);      // + 18% GST = ₹590
 
-            // Prem: Aadhaar (number) + Address (Done) + CRC (Done) + PAN (number), Police = NA (skipped) => 4/4 Completed @ ₹250/check + 18% GST = ₹1,180!
+            // Prem: Aadhaar (₹100) + Address (₹300) + CRC (₹250) + PAN (₹200) = ₹850 + 18% GST (₹153) = ₹1,003!
             $prem = Cases::where('candidate_name', 'Prem Pandurang Gajbhiye')->with('checks')->firstOrFail();
             $this->assertSame('Completed - Green (Clear)', $prem->status);
             $this->assertCount(4, $prem->checks);
@@ -311,39 +319,45 @@ class RecruiterProductivityTest extends TestCase
             $this->assertTrue($prem->checks->every(fn ($c) => $c->status === 'Clear'));
             $this->assertSame('518947088253', $prem->checks->firstWhere('check_type', 'aadhaar_card')->form_data['_self']['aadhaar_number'] ?? null);
             $this->assertSame('EBOPG3373R', $prem->checks->firstWhere('check_type', 'pan_card')->form_data['_self']['pan_number'] ?? null);
-            $this->assertSame(100000, $prem->additional_price_paise);
-            $this->assertSame(18000, $prem->gst_paise);
-            $this->assertSame(118000, $prem->total_price_paise);
+            $this->assertSame(85000, $prem->additional_price_paise);
+            $this->assertSame(15300, $prem->gst_paise);
+            $this->assertSame(100300, $prem->total_price_paise);
 
-            // Edit single case price: Per-Check mode (Prem: 4 checks * ₹200 = ₹800) + Full Total mode (₹1,500)
+            // Edit single case price: individual per-check prices (Aadhaar 100 + Address 400 + CRC 200 + PAN 300 = ₹1,000)
+            $premCheckPrices = [
+                $prem->checks->firstWhere('check_type', 'aadhaar_card')->id         => 100,
+                $prem->checks->firstWhere('check_type', 'address_verification')->id => 400,
+                $prem->checks->firstWhere('check_type', 'court_record_check')->id   => 200,
+                $prem->checks->firstWhere('check_type', 'pan_card')->id             => 300,
+            ];
             $this->actingAs($admin)->patch(route('admin.cases.pricing', $prem), [
-                'pricing_mode'           => 'per_check',
-                'per_check_price_rupees' => 200,
-                'apply_gst'              => 0,
+                'pricing_mode' => 'per_check',
+                'check_prices' => $premCheckPrices,
+                'apply_gst'    => 0,
             ])->assertRedirect()->assertSessionHas('success');
             $prem->refresh();
-            $this->assertSame(80000, $prem->total_price_paise);
+            $this->assertSame(100000, $prem->total_price_paise);
 
-            $this->actingAs($admin)->patch(route('admin.cases.pricing', $prem), [
-                'pricing_mode'        => 'total',
-                'total_amount_rupees' => 1500,
-                'apply_gst'           => 0,
-            ])->assertRedirect()->assertSessionHas('success');
-            $prem->refresh();
-            $this->assertSame(150000, $prem->total_price_paise);
-
-            // Verify Excel Import History batch was recorded & both Per-Check + Full Batch Total updates work
+            // Verify Excel Import History batch custom per-check update
             $batch = \App\Models\ExcelImportBatch::where('file_name', 'pestshields.xlsx')->firstOrFail();
             $this->assertSame(4, $batch->cases_count);
             $this->assertSame($batch->id, $rajiv->import_batch_id);
 
             $this->actingAs($admin)->patch(route('admin.cases.batches.pricing', $batch), [
-                'pricing_mode'           => 'per_check',
-                'per_check_price_rupees' => 300,
-                'apply_gst'              => 0,
+                'pricing_mode' => 'per_check_custom',
+                'check_prices' => [
+                    'aadhaar_card'         => 150,
+                    'pan_card'             => 250,
+                    'police_verification'  => 600,
+                    'address_verification' => 300,
+                    'court_record_check'   => 200,
+                ],
+                'apply_gst'    => 0,
             ])->assertRedirect()->assertSessionHas('success');
             $prem->refresh();
-            $this->assertSame(120000, $prem->total_price_paise); // 4 checks * ₹300 = ₹1,200
+            $abhishek->refresh();
+            $this->assertSame(90000, $prem->total_price_paise);     // 150 + 300 + 200 + 250 = ₹900
+            $this->assertSame(60000, $abhishek->total_price_paise); // Police ₹600
 
             $this->actingAs($admin)->patch(route('admin.cases.batches.pricing', $batch), [
                 'pricing_mode'           => 'batch_total',

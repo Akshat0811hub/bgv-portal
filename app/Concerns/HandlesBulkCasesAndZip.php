@@ -35,6 +35,7 @@ trait HandlesBulkCasesAndZip
         bool $autoApproveBill,
         ?int $perCheckPricePaise = null,
         bool $applyGst = true,
+        array $perCheckPricesBySlug = [],
     ): array {
         Cases::ensureSchemaColumns();
 
@@ -115,14 +116,18 @@ trait HandlesBulkCasesAndZip
             }
 
             $slugsForCase = array_keys($rowChecks);
-            $useCustomPerCheck = $perCheckPricePaise !== null;
+            $hasPerCheckMap = ! empty($perCheckPricesBySlug);
+            $useCustomPerCheck = $perCheckPricePaise !== null || $hasPerCheckMap;
             $usedPackage = ! $useCustomPerCheck && $hasPackage && count(array_intersect($slugsForCase, $packageSlugs)) > 0;
             $packagePricePaise = $usedPackage ? (int) $organization->package_price_paise : 0;
             $additionalPricePaise = 0;
             $checkPayloads = [];
 
             foreach ($rowChecks as $slug => $meta) {
-                if ($useCustomPerCheck) {
+                if ($hasPerCheckMap && array_key_exists($slug, $perCheckPricesBySlug)) {
+                    $isAdditional = true;
+                    $pricePaise = max(0, (int) $perCheckPricesBySlug[$slug]);
+                } elseif ($perCheckPricePaise !== null) {
                     $isAdditional = true;
                     $pricePaise = max(0, $perCheckPricePaise);
                 } else {
