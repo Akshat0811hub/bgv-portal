@@ -36,6 +36,8 @@ trait HandlesBulkCasesAndZip
         ?int $perCheckPricePaise = null,
         bool $applyGst = true,
         array $perCheckPricesBySlug = [],
+        ?int $customPackagePricePaise = null,
+        array $customPackageSlugs = [],
     ): array {
         Cases::ensureSchemaColumns();
 
@@ -70,8 +72,13 @@ trait HandlesBulkCasesAndZip
             ]);
         }
 
-        $packageSlugs = is_array($organization?->package_checks) ? $organization->package_checks : [];
-        $hasPackage = count($packageSlugs) > 0 && (int) ($organization?->package_price_paise ?? 0) > 0;
+        $packageSlugs = ! empty($customPackageSlugs)
+            ? array_values(array_unique($customPackageSlugs))
+            : (is_array($organization?->package_checks) ? $organization->package_checks : []);
+        $effectivePackagePricePaise = $customPackagePricePaise !== null
+            ? max(0, $customPackagePricePaise)
+            : (int) ($organization?->package_price_paise ?? 0);
+        $hasPackage = count($packageSlugs) > 0 && $effectivePackagePricePaise > 0;
 
         $batch = ExcelImportBatch::create([
             'file_name'              => Str::limit((string) ($file->getClientOriginalName() ?: 'upload.xlsx'), 250, ''),
@@ -116,15 +123,20 @@ trait HandlesBulkCasesAndZip
             }
 
             $slugsForCase = array_keys($rowChecks);
+            $hasCustomPackage = $customPackagePricePaise !== null && count($customPackageSlugs) > 0;
             $hasPerCheckMap = ! empty($perCheckPricesBySlug);
-            $useCustomPerCheck = $perCheckPricePaise !== null || $hasPerCheckMap;
+            $useCustomPerCheck = ! $hasCustomPackage && ($perCheckPricePaise !== null || $hasPerCheckMap);
             $usedPackage = ! $useCustomPerCheck && $hasPackage && count(array_intersect($slugsForCase, $packageSlugs)) > 0;
-            $packagePricePaise = $usedPackage ? (int) $organization->package_price_paise : 0;
+            $packagePricePaise = $usedPackage ? $effectivePackagePricePaise : 0;
             $additionalPricePaise = 0;
             $checkPayloads = [];
 
             foreach ($rowChecks as $slug => $meta) {
-                if ($hasPerCheckMap && array_key_exists($slug, $perCheckPricesBySlug)) {
+                $inPackage = $usedPackage && in_array($slug, $packageSlugs, true);
+                if ($inPackage) {
+                    $isAdditional = false;
+                    $pricePaise = 0;
+                } elseif ($hasPerCheckMap && array_key_exists($slug, $perCheckPricesBySlug)) {
                     $isAdditional = true;
                     $pricePaise = max(0, (int) $perCheckPricesBySlug[$slug]);
                 } elseif ($perCheckPricePaise !== null) {

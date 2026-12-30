@@ -73,13 +73,51 @@
                 <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
                     <div>
                         <div id="bulk-detected-heading" class="text-xs font-bold text-[#0f2044]">Detected Checks in Your Sheet</div>
-                        <div class="text-[11px] text-[#475569]">Enter ₹ price for each check below — total will auto-calculate for all candidates (skipping NA/blank)</div>
+                        <div class="text-[11px] text-[#475569]">Choose Per-Check pricing or create a Package Deal (e.g. 3 checks for ₹4,000 / 6 checks for ₹5,000)</div>
                     </div>
                     <div id="bulk-live-total-badge" style="background:#0f2044;color:#ffffff;padding:6px 12px;border-radius:8px;font-size:12px;font-weight:700;">
                         Estimated Total: ₹0.00
                     </div>
                 </div>
+
+                {{-- Pricing Mode Switch: Per-Check vs Package Deal --}}
+                <div class="flex flex-wrap items-center gap-3 mb-3 pb-2.5 border-b border-teal-200">
+                    <label class="flex items-center gap-1.5 text-xs font-bold text-[#0f2044] cursor-pointer">
+                        <input type="radio" name="bulk_pricing_mode" value="per_check" checked class="js-bulk-pmode text-[#0d9488]">
+                        <span>Per-Check Prices (₹ each)</span>
+                    </label>
+                    <label class="flex items-center gap-1.5 text-xs font-bold text-[#0f2044] cursor-pointer">
+                        <input type="radio" name="bulk_pricing_mode" value="package" class="js-bulk-pmode text-[#0d9488]">
+                        <span>Package Deal (Select Checks + Package ₹)</span>
+                    </label>
+                </div>
+
+                {{-- Mode A: Per-Check Prices Grid --}}
                 <div id="bulk-detected-checks-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5"></div>
+
+                {{-- Mode B: Package Deal Builder --}}
+                <div id="bulk-package-builder" style="display:none;" class="space-y-3">
+                    <div>
+                        <div class="text-[11px] font-bold text-[#0f2044] mb-1.5">1. Select Checks Included in Package:</div>
+                        <div id="bulk-package-checks-list" class="flex flex-wrap gap-2"></div>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                        <div>
+                            <label class="form-label !text-xs">2. Package Price per Candidate (₹) <span class="text-red-500">*</span></label>
+                            <input type="number" step="0.01" min="0" name="package_price_rupees" id="bulk-package-price-input" placeholder="e.g. 4000 or 5000" class="form-input !py-1.5 !text-xs">
+                        </div>
+                        <div>
+                            <label class="form-label !text-xs">Extra Check Outside Package (₹) <span class="text-slate-400 font-normal">(Optional)</span></label>
+                            <input type="number" step="0.01" min="0" name="extra_check_price" id="bulk-extra-check-input" value="0" placeholder="e.g. 500" class="form-input !py-1.5 !text-xs">
+                        </div>
+                        <div class="pb-1.5">
+                            <label class="flex items-center gap-1.5 text-xs font-semibold text-[#0f2044] cursor-pointer">
+                                <input type="checkbox" name="save_org_package" value="1" checked class="rounded text-[#0d9488]">
+                                <span>Save as Organization's Package</span>
+                            </label>
+                        </div>
+                    </div>
+                </div>
             </div>
 
             <script>
@@ -89,21 +127,66 @@
                 var pricingBox = document.getElementById('bulk-detected-pricing-box');
                 var heading = document.getElementById('bulk-detected-heading');
                 var grid = document.getElementById('bulk-detected-checks-grid');
+                var pkgBuilder = document.getElementById('bulk-package-builder');
+                var pkgChecksList = document.getElementById('bulk-package-checks-list');
+                var pkgPriceInput = document.getElementById('bulk-package-price-input');
+                var extraPriceInput = document.getElementById('bulk-extra-check-input');
                 var totalBadge = document.getElementById('bulk-live-total-badge');
                 var gstToggle = document.getElementById('admin-bulk-gst-toggle');
                 var analyzeUrl = @json(route('admin.cases.bulk.analyze'));
                 var csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+                var analyzedRowSlugs = [];
+
+                function getPricingMode() {
+                    var checked = document.querySelector('input[name="bulk_pricing_mode"]:checked');
+                    return checked ? checked.value : 'per_check';
+                }
+
+                function syncModeUI() {
+                    var mode = getPricingMode();
+                    if (mode === 'package') {
+                        grid.style.display = 'none';
+                        pkgBuilder.style.display = 'block';
+                    } else {
+                        grid.style.display = '';
+                        pkgBuilder.style.display = 'none';
+                    }
+                    recalcTotal();
+                }
 
                 function recalcTotal() {
-                    var inputs = grid.querySelectorAll('input[data-check-count]');
+                    var mode = getPricingMode();
                     var subtotal = 0;
-                    inputs.forEach(function (inp) {
-                        var count = parseInt(inp.getAttribute('data-check-count') || '0', 10);
-                        var rate = parseFloat(inp.value);
-                        if (!isNaN(rate) && rate >= 0) {
-                            subtotal += count * rate;
-                        }
-                    });
+
+                    if (mode === 'package') {
+                        var selectedPkgSlugs = Array.from(pkgChecksList.querySelectorAll('input[type="checkbox"]:checked')).map(function (c) { return c.value; });
+                        var pkgPrice = parseFloat(pkgPriceInput.value);
+                        if (isNaN(pkgPrice) || pkgPrice < 0) pkgPrice = 0;
+                        var extraPrice = parseFloat(extraPriceInput.value);
+                        if (isNaN(extraPrice) || extraPrice < 0) extraPrice = 0;
+
+                        analyzedRowSlugs.forEach(function (rowSlugs) {
+                            var hasAnyPkg = rowSlugs.some(function (s) { return selectedPkgSlugs.indexOf(s) !== -1; });
+                            if (hasAnyPkg && selectedPkgSlugs.length > 0) {
+                                subtotal += pkgPrice;
+                            }
+                            rowSlugs.forEach(function (s) {
+                                if (selectedPkgSlugs.indexOf(s) === -1) {
+                                    subtotal += extraPrice;
+                                }
+                            });
+                        });
+                    } else {
+                        var inputs = grid.querySelectorAll('input[data-check-count]');
+                        inputs.forEach(function (inp) {
+                            var count = parseInt(inp.getAttribute('data-check-count') || '0', 10);
+                            var rate = parseFloat(inp.value);
+                            if (!isNaN(rate) && rate >= 0) {
+                                subtotal += count * rate;
+                            }
+                        });
+                    }
+
                     var gst = (gstToggle && gstToggle.checked) ? (subtotal * 0.18) : 0;
                     var grand = subtotal + gst;
                     totalBadge.textContent = 'Subtotal: ₹' + subtotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -111,7 +194,10 @@
                         + ' = Total: ₹' + grand.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
                 }
 
+                document.querySelectorAll('.js-bulk-pmode').forEach(function (r) { r.addEventListener('change', syncModeUI); });
                 if (gstToggle) gstToggle.addEventListener('change', recalcTotal);
+                if (pkgPriceInput) pkgPriceInput.addEventListener('input', recalcTotal);
+                if (extraPriceInput) extraPriceInput.addEventListener('input', recalcTotal);
 
                 if (fileInput) {
                     fileInput.addEventListener('change', function () {
@@ -120,6 +206,8 @@
 
                         pricingBox.style.display = 'none';
                         grid.innerHTML = '';
+                        pkgChecksList.innerHTML = '';
+                        analyzedRowSlugs = [];
                         statusBox.style.display = 'block';
                         statusBox.style.background = '#eff6ff';
                         statusBox.style.color = '#1d4ed8';
@@ -145,6 +233,7 @@
                             }
 
                             var checks = res.data.checks || [];
+                            analyzedRowSlugs = res.data.row_check_slugs || [];
                             if (checks.length === 0) {
                                 statusBox.style.background = '#fffbeb';
                                 statusBox.style.color = '#92400e';
@@ -156,6 +245,7 @@
                             statusBox.style.display = 'none';
                             heading.textContent = 'Sheet Analyzed: ' + res.data.candidates_count + ' candidates · ' + checks.length + ' checks detected';
                             grid.innerHTML = '';
+                            pkgChecksList.innerHTML = '';
                             checks.forEach(function (chk) {
                                 var card = document.createElement('div');
                                 card.style.cssText = 'background:#ffffff;border:1px solid #cbd5e1;border-radius:10px;padding:10px;';
@@ -166,14 +256,22 @@
                                     '</div>' +
                                     '<input type="number" step="0.01" min="0" name="check_prices[' + chk.slug + ']" data-check-count="' + chk.count + '" value="' + chk.default_price + '" placeholder="₹ per check" class="form-input !py-1.5 !text-xs">';
                                 grid.appendChild(card);
+
+                                var pill = document.createElement('label');
+                                pill.style.cssText = 'display:inline-flex;align-items:center;gap:6px;background:#ffffff;border:1px solid #99f6e4;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:600;color:#0f2044;cursor:pointer;';
+                                pill.innerHTML = '<input type="checkbox" name="package_checks[]" value="' + chk.slug + '" checked class="rounded text-[#0d9488]"><span>' + chk.name + ' (' + chk.count + ')</span>';
+                                pkgChecksList.appendChild(pill);
                             });
 
                             grid.querySelectorAll('input[data-check-count]').forEach(function (inp) {
                                 inp.addEventListener('input', recalcTotal);
                             });
+                            pkgChecksList.querySelectorAll('input[type="checkbox"]').forEach(function (cb) {
+                                cb.addEventListener('change', recalcTotal);
+                            });
 
                             pricingBox.style.display = 'block';
-                            recalcTotal();
+                            syncModeUI();
                         })
                         .catch(function () {
                             statusBox.style.background = '#fef2f2';

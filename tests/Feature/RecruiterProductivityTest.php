@@ -286,17 +286,32 @@ class RecruiterProductivityTest extends TestCase
                 'new_organization_name' => 'AdvitVentures Pvt Ltd',
                 'bulk_csv'              => $upload,
                 'status_mode'           => 'from_sheet',
+                'bulk_pricing_mode'     => 'package',
+                'package_checks'        => ['address_verification', 'court_record_check', 'aadhaar_card'],
+                'package_price_rupees'  => 4000,
+                'extra_check_price'     => 500,
+                'save_org_package'      => 1,
+                'apply_gst'             => 0,
             ])->assertRedirect(route('admin.cases.index'))->assertSessionHas('success');
 
             $rahul = Cases::where('candidate_name', 'Rahul kumar')->with('checks')->firstOrFail();
             $this->assertSame('Completed - Green (Clear)', $rahul->status);
             $this->assertSame('ACLIPTIQ INDAI SOLAR ENERGY PRIVATE LIMITED', $rahul->checks->firstWhere('check_type', 'vendor_verification')->form_data['_self']['vendorName'] ?? null);
+            $this->assertSame(400000, $rahul->package_price_paise);    // 3-check package ₹4,000
+            $this->assertSame(150000, $rahul->additional_price_paise); // 3 extra checks (PAN, Edu, Vendor) * ₹500 = ₹1,500
+            $this->assertSame(550000, $rahul->total_price_paise);      // Total ₹5,500
 
             $ashish = Cases::where('candidate_name', 'Ashish Yadav')->with('checks')->firstOrFail();
             $this->assertSame('Completed - Green (Clear)', $ashish->status);
             $this->assertSame('250101', $ashish->checks->firstWhere('check_type', 'address_verification')->form_data['Current Address']['pincode'] ?? null);
+            $this->assertSame(400000, $ashish->package_price_paise);   // 3-check package ₹4,000
+            $this->assertSame(50000, $ashish->additional_price_paise); // 1 extra check (PAN) * ₹500 = ₹500
+            $this->assertSame(450000, $ashish->total_price_paise);     // Total ₹4,500
             $this->assertNull($ashish->checks->firstWhere('check_type', 'education_verification_1'));
             $this->assertNull($ashish->checks->firstWhere('check_type', 'vendor_verification'));
+
+            $advitOrg = ClientOrganization::where('name', 'AdvitVentures Pvt Ltd')->firstOrFail();
+            $this->assertSame(400000, $advitOrg->package_price_paise);
 
             // Clean up Advit batch so remaining count assertions stay exact
             $advitBatch = \App\Models\ExcelImportBatch::where('file_name', 'advit.xlsx')->firstOrFail();

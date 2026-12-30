@@ -218,8 +218,11 @@ class CaseController extends Controller
         }
 
         $countsBySlug = [];
+        $rowCheckSlugs = [];
         foreach ($parsed['rows'] as $row) {
-            foreach (array_keys($row['checks'] ?? []) as $slug) {
+            $slugs = array_keys($row['checks'] ?? []);
+            $rowCheckSlugs[] = $slugs;
+            foreach ($slugs as $slug) {
                 $countsBySlug[$slug] = ($countsBySlug[$slug] ?? 0) + 1;
             }
         }
@@ -240,6 +243,7 @@ class CaseController extends Controller
             'sheet_name'       => $parsed['sheet_name'],
             'candidates_count' => count($parsed['rows']),
             'checks'           => $detectedList,
+            'row_check_slugs'  => $rowCheckSlugs,
         ]);
     }
 
@@ -255,9 +259,15 @@ class CaseController extends Controller
             'checks.*'               => ['string', 'in:'.implode(',', $validSlugs)],
             'tat_days'               => 'nullable|integer|min:1|max:60',
             'status_mode'            => 'nullable|in:from_sheet,pending',
+            'bulk_pricing_mode'      => 'nullable|in:per_check,package',
             'per_check_price_rupees' => 'nullable|numeric|min:0|max:100000',
             'check_prices'           => 'nullable|array',
             'check_prices.*'         => 'nullable|numeric|min:0|max:100000',
+            'package_price_rupees'   => 'nullable|numeric|min:0|max:1000000',
+            'package_checks'         => 'nullable|array|max:25',
+            'package_checks.*'       => ['string', 'in:'.implode(',', $validSlugs)],
+            'extra_check_price'      => 'nullable|numeric|min:0|max:100000',
+            'save_org_package'       => 'nullable|boolean',
             'apply_gst'              => 'nullable|boolean',
         ]);
 
@@ -274,13 +284,33 @@ class CaseController extends Controller
                 $organization = ClientOrganization::find($data['client_organization_id']);
             }
 
-            $perCheckPaise = array_key_exists('per_check_price_rupees', $data) && $data['per_check_price_rupees'] !== null && $data['per_check_price_rupees'] !== ''
-                ? (int) round(((float) $data['per_check_price_rupees']) * 100)
-                : null;
+            $bulkPricingMode = (string) ($data['bulk_pricing_mode'] ?? 'per_check');
+            $customPackagePricePaise = null;
+            $customPackageSlugs = [];
+            $perCheckPaise = null;
             $perCheckPricesBySlug = [];
-            foreach ((array) ($data['check_prices'] ?? []) as $slug => $rupees) {
-                if ($rupees !== null && $rupees !== '' && in_array($slug, $validSlugs, true)) {
-                    $perCheckPricesBySlug[$slug] = (int) round(((float) $rupees) * 100);
+
+            if ($bulkPricingMode === 'package' && isset($data['package_price_rupees']) && $data['package_price_rupees'] !== '' && ! empty($data['package_checks'])) {
+                $customPackagePricePaise = (int) round(((float) $data['package_price_rupees']) * 100);
+                $customPackageSlugs = array_values(array_unique((array) $data['package_checks']));
+                if (isset($data['extra_check_price']) && $data['extra_check_price'] !== '') {
+                    $perCheckPaise = (int) round(((float) $data['extra_check_price']) * 100);
+                }
+                if ($organization && $request->boolean('save_org_package')) {
+                    $organization->update([
+                        'package_name'        => count($customPackageSlugs) . '-Check Package',
+                        'package_price_paise' => $customPackagePricePaise,
+                        'package_checks'      => $customPackageSlugs,
+                    ]);
+                }
+            } else {
+                $perCheckPaise = array_key_exists('per_check_price_rupees', $data) && $data['per_check_price_rupees'] !== null && $data['per_check_price_rupees'] !== ''
+                    ? (int) round(((float) $data['per_check_price_rupees']) * 100)
+                    : null;
+                foreach ((array) ($data['check_prices'] ?? []) as $slug => $rupees) {
+                    if ($rupees !== null && $rupees !== '' && in_array($slug, $validSlugs, true)) {
+                        $perCheckPricesBySlug[$slug] = (int) round(((float) $rupees) * 100);
+                    }
                 }
             }
             $applyGst = $request->has('apply_gst') ? (bool) $request->boolean('apply_gst') : true;
@@ -296,6 +326,8 @@ class CaseController extends Controller
                 perCheckPricePaise: $perCheckPaise,
                 applyGst: $applyGst,
                 perCheckPricesBySlug: $perCheckPricesBySlug,
+                customPackagePricePaise: $customPackagePricePaise,
+                customPackageSlugs: $customPackageSlugs,
             );
         } catch (\Illuminate\Validation\ValidationException $e) {
             throw $e;
