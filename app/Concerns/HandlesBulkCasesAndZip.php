@@ -38,6 +38,7 @@ trait HandlesBulkCasesAndZip
         array $perCheckPricesBySlug = [],
         ?int $customPackagePricePaise = null,
         array $customPackageSlugs = [],
+        int $extraRandomPerCasePaise = 0,
     ): array {
         Cases::ensureSchemaColumns();
 
@@ -163,6 +164,10 @@ trait HandlesBulkCasesAndZip
                     'form_data'     => ! empty($meta['form_data']) ? $meta['form_data'] : null,
                     'completed_at'  => $completedAt,
                 ];
+            }
+
+            if ($extraRandomPerCasePaise > 0) {
+                $additionalPricePaise += $extraRandomPerCasePaise;
             }
 
             $gstPaise = $applyGst ? (int) round(($packagePricePaise + $additionalPricePaise) * 0.18) : 0;

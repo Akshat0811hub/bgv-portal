@@ -289,7 +289,12 @@ class RecruiterProductivityTest extends TestCase
                 'bulk_pricing_mode'     => 'package',
                 'package_checks'        => ['address_verification', 'court_record_check', 'aadhaar_card'],
                 'package_price_rupees'  => 4000,
-                'extra_check_price'     => 500,
+                'extra_check_prices'    => [
+                    'pan_card'                 => 200,
+                    'education_verification_1' => 350,
+                    'vendor_verification'      => 800,
+                ],
+                'extra_random_charge'   => 100,
                 'save_org_package'      => 1,
                 'apply_gst'             => 0,
             ])->assertRedirect(route('admin.cases.index'))->assertSessionHas('success');
@@ -298,15 +303,15 @@ class RecruiterProductivityTest extends TestCase
             $this->assertSame('Completed - Green (Clear)', $rahul->status);
             $this->assertSame('ACLIPTIQ INDAI SOLAR ENERGY PRIVATE LIMITED', $rahul->checks->firstWhere('check_type', 'vendor_verification')->form_data['_self']['vendorName'] ?? null);
             $this->assertSame(400000, $rahul->package_price_paise);    // 3-check package ₹4,000
-            $this->assertSame(150000, $rahul->additional_price_paise); // 3 extra checks (PAN, Edu, Vendor) * ₹500 = ₹1,500
-            $this->assertSame(550000, $rahul->total_price_paise);      // Total ₹5,500
+            $this->assertSame(145000, $rahul->additional_price_paise); // PAN ₹200 + Edu ₹350 + Vendor ₹800 + Random ₹100 = ₹1,450
+            $this->assertSame(545000, $rahul->total_price_paise);      // Total ₹5,450
 
             $ashish = Cases::where('candidate_name', 'Ashish Yadav')->with('checks')->firstOrFail();
             $this->assertSame('Completed - Green (Clear)', $ashish->status);
             $this->assertSame('250101', $ashish->checks->firstWhere('check_type', 'address_verification')->form_data['Current Address']['pincode'] ?? null);
             $this->assertSame(400000, $ashish->package_price_paise);   // 3-check package ₹4,000
-            $this->assertSame(50000, $ashish->additional_price_paise); // 1 extra check (PAN) * ₹500 = ₹500
-            $this->assertSame(450000, $ashish->total_price_paise);     // Total ₹4,500
+            $this->assertSame(30000, $ashish->additional_price_paise); // PAN ₹200 + Random ₹100 = ₹300
+            $this->assertSame(430000, $ashish->total_price_paise);     // Total ₹4,300
             $this->assertNull($ashish->checks->firstWhere('check_type', 'education_verification_1'));
             $this->assertNull($ashish->checks->firstWhere('check_type', 'vendor_verification'));
 

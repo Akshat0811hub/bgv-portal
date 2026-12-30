@@ -95,10 +95,10 @@
                 {{-- Mode A: Per-Check Prices Grid --}}
                 <div id="bulk-detected-checks-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5"></div>
 
-                {{-- Mode B: Package Deal Builder --}}
+                {{-- Mode B: Package Deal + Random / Extra Checks Builder --}}
                 <div id="bulk-package-builder" style="display:none;" class="space-y-3">
                     <div>
-                        <div class="text-[11px] font-bold text-[#0f2044] mb-1.5">1. Select Checks Included in Package:</div>
+                        <div class="text-[11px] font-bold text-[#0f2044] mb-1.5">1. Select Checks Included in Package (unticked checks become Extra / Random Checks below):</div>
                         <div id="bulk-package-checks-list" class="flex flex-wrap gap-2"></div>
                     </div>
                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
@@ -107,8 +107,8 @@
                             <input type="number" step="0.01" min="0" name="package_price_rupees" id="bulk-package-price-input" placeholder="e.g. 4000 or 5000" class="form-input !py-1.5 !text-xs">
                         </div>
                         <div>
-                            <label class="form-label !text-xs">Extra Check Outside Package (₹) <span class="text-slate-400 font-normal">(Optional)</span></label>
-                            <input type="number" step="0.01" min="0" name="extra_check_price" id="bulk-extra-check-input" value="0" placeholder="e.g. 500" class="form-input !py-1.5 !text-xs">
+                            <label class="form-label !text-xs">Extra / Random Add-on per Case (₹) <span class="text-slate-400 font-normal">(Optional)</span></label>
+                            <input type="number" step="0.01" min="0" name="extra_random_charge" id="bulk-extra-random-input" value="0" placeholder="e.g. 300" class="form-input !py-1.5 !text-xs">
                         </div>
                         <div class="pb-1.5">
                             <label class="flex items-center gap-1.5 text-xs font-semibold text-[#0f2044] cursor-pointer">
@@ -116,6 +116,10 @@
                                 <span>Save as Organization's Package</span>
                             </label>
                         </div>
+                    </div>
+                    <div id="bulk-extra-checks-wrap" style="display:none;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:10px;">
+                        <div class="text-[11px] font-bold text-[#92400e] mb-2">3. Extra / Random Checks Outside Package — Set Individual ₹ Price for Each:</div>
+                        <div id="bulk-extra-checks-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2"></div>
                     </div>
                 </div>
             </div>
@@ -130,16 +134,57 @@
                 var pkgBuilder = document.getElementById('bulk-package-builder');
                 var pkgChecksList = document.getElementById('bulk-package-checks-list');
                 var pkgPriceInput = document.getElementById('bulk-package-price-input');
-                var extraPriceInput = document.getElementById('bulk-extra-check-input');
+                var extraRandomInput = document.getElementById('bulk-extra-random-input');
+                var extraChecksWrap = document.getElementById('bulk-extra-checks-wrap');
+                var extraChecksGrid = document.getElementById('bulk-extra-checks-grid');
                 var totalBadge = document.getElementById('bulk-live-total-badge');
                 var gstToggle = document.getElementById('admin-bulk-gst-toggle');
                 var analyzeUrl = @json(route('admin.cases.bulk.analyze'));
                 var csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
                 var analyzedRowSlugs = [];
+                var analyzedChecksMeta = [];
+                var savedExtraPrices = {};
 
                 function getPricingMode() {
                     var checked = document.querySelector('input[name="bulk_pricing_mode"]:checked');
                     return checked ? checked.value : 'per_check';
+                }
+
+                function renderExtraChecksInputs() {
+                    var selectedPkgSlugs = Array.from(pkgChecksList.querySelectorAll('input[type="checkbox"]:checked')).map(function (c) { return c.value; });
+                    var outsideChecks = analyzedChecksMeta.filter(function (chk) { return selectedPkgSlugs.indexOf(chk.slug) === -1; });
+
+                    // Preserve any already-typed extra prices before re-rendering
+                    extraChecksGrid.querySelectorAll('input[data-extra-slug]').forEach(function (inp) {
+                        savedExtraPrices[inp.getAttribute('data-extra-slug')] = inp.value;
+                    });
+
+                    extraChecksGrid.innerHTML = '';
+                    if (outsideChecks.length === 0) {
+                        extraChecksWrap.style.display = 'none';
+                        return;
+                    }
+
+                    extraChecksWrap.style.display = 'block';
+                    outsideChecks.forEach(function (chk) {
+                        var val = savedExtraPrices[chk.slug] !== undefined ? savedExtraPrices[chk.slug] : chk.default_price;
+                        var box = document.createElement('div');
+                        box.style.cssText = 'background:#ffffff;border:1px solid #fcd34d;border-radius:8px;padding:8px;';
+                        box.innerHTML =
+                            '<div style="display:flex;justify-content:space-between;align-items:center;gap:4px;margin-bottom:4px;">' +
+                                '<span style="font-size:11px;font-weight:700;color:#78350f;">+ ' + chk.name + '</span>' +
+                                '<span style="font-size:10px;font-weight:700;color:#92400e;">(' + chk.count + ')</span>' +
+                            '</div>' +
+                            '<input type="number" step="0.01" min="0" name="extra_check_prices[' + chk.slug + ']" data-extra-slug="' + chk.slug + '" value="' + val + '" placeholder="₹ extra" class="form-input !py-1 !text-xs">';
+                        extraChecksGrid.appendChild(box);
+                    });
+
+                    extraChecksGrid.querySelectorAll('input[data-extra-slug]').forEach(function (inp) {
+                        inp.addEventListener('input', function () {
+                            savedExtraPrices[inp.getAttribute('data-extra-slug')] = inp.value;
+                            recalcTotal();
+                        });
+                    });
                 }
 
                 function syncModeUI() {
@@ -147,6 +192,7 @@
                     if (mode === 'package') {
                         grid.style.display = 'none';
                         pkgBuilder.style.display = 'block';
+                        renderExtraChecksInputs();
                     } else {
                         grid.style.display = '';
                         pkgBuilder.style.display = 'none';
@@ -162,8 +208,14 @@
                         var selectedPkgSlugs = Array.from(pkgChecksList.querySelectorAll('input[type="checkbox"]:checked')).map(function (c) { return c.value; });
                         var pkgPrice = parseFloat(pkgPriceInput.value);
                         if (isNaN(pkgPrice) || pkgPrice < 0) pkgPrice = 0;
-                        var extraPrice = parseFloat(extraPriceInput.value);
-                        if (isNaN(extraPrice) || extraPrice < 0) extraPrice = 0;
+                        var randomExtra = parseFloat(extraRandomInput.value);
+                        if (isNaN(randomExtra) || randomExtra < 0) randomExtra = 0;
+
+                        var extraRateMap = {};
+                        extraChecksGrid.querySelectorAll('input[data-extra-slug]').forEach(function (inp) {
+                            var r = parseFloat(inp.value);
+                            extraRateMap[inp.getAttribute('data-extra-slug')] = (!isNaN(r) && r >= 0) ? r : 0;
+                        });
 
                         analyzedRowSlugs.forEach(function (rowSlugs) {
                             var hasAnyPkg = rowSlugs.some(function (s) { return selectedPkgSlugs.indexOf(s) !== -1; });
@@ -172,9 +224,10 @@
                             }
                             rowSlugs.forEach(function (s) {
                                 if (selectedPkgSlugs.indexOf(s) === -1) {
-                                    subtotal += extraPrice;
+                                    subtotal += (extraRateMap[s] || 0);
                                 }
                             });
+                            subtotal += randomExtra;
                         });
                     } else {
                         var inputs = grid.querySelectorAll('input[data-check-count]');
@@ -197,7 +250,7 @@
                 document.querySelectorAll('.js-bulk-pmode').forEach(function (r) { r.addEventListener('change', syncModeUI); });
                 if (gstToggle) gstToggle.addEventListener('change', recalcTotal);
                 if (pkgPriceInput) pkgPriceInput.addEventListener('input', recalcTotal);
-                if (extraPriceInput) extraPriceInput.addEventListener('input', recalcTotal);
+                if (extraRandomInput) extraRandomInput.addEventListener('input', recalcTotal);
 
                 if (fileInput) {
                     fileInput.addEventListener('change', function () {
@@ -207,7 +260,10 @@
                         pricingBox.style.display = 'none';
                         grid.innerHTML = '';
                         pkgChecksList.innerHTML = '';
+                        extraChecksGrid.innerHTML = '';
                         analyzedRowSlugs = [];
+                        analyzedChecksMeta = [];
+                        savedExtraPrices = {};
                         statusBox.style.display = 'block';
                         statusBox.style.background = '#eff6ff';
                         statusBox.style.color = '#1d4ed8';
@@ -233,6 +289,7 @@
                             }
 
                             var checks = res.data.checks || [];
+                            analyzedChecksMeta = checks;
                             analyzedRowSlugs = res.data.row_check_slugs || [];
                             if (checks.length === 0) {
                                 statusBox.style.background = '#fffbeb';
@@ -267,7 +324,10 @@
                                 inp.addEventListener('input', recalcTotal);
                             });
                             pkgChecksList.querySelectorAll('input[type="checkbox"]').forEach(function (cb) {
-                                cb.addEventListener('change', recalcTotal);
+                                cb.addEventListener('change', function () {
+                                    renderExtraChecksInputs();
+                                    recalcTotal();
+                                });
                             });
 
                             pricingBox.style.display = 'block';
