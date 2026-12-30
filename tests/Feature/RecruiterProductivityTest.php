@@ -279,6 +279,15 @@ class RecruiterProductivityTest extends TestCase
         ]);
 
         try {
+            // Test live Excel file analyzer endpoint first (read-only preview before import)
+            $analyzeUpload = new UploadedFile($pestPath, 'pestshields.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', null, true);
+            $this->actingAs($admin)->postJson(route('admin.cases.bulk.analyze'), [
+                'bulk_csv' => $analyzeUpload,
+            ])->assertOk()
+                ->assertJsonPath('ok', true)
+                ->assertJsonPath('candidates_count', 4)
+                ->assertJsonCount(5, 'checks');
+
             $upload = new UploadedFile($pestPath, 'pestshields.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', null, true);
 
             $this->actingAs($admin)->post(route('admin.cases.bulk'), [
@@ -366,8 +375,17 @@ class RecruiterProductivityTest extends TestCase
             ])->assertRedirect()->assertSessionHas('success');
             $this->assertSame(1000000, (int) $batch->cases()->sum('total_price_paise')); // Exact ₹10,000 across batch
 
+            // Monthly Invoice must match the exact active cases sum (₹10,000)
+            $pestOrg = ClientOrganization::where('name', 'Pestshields')->firstOrFail();
+            $invoice = \App\Models\MonthlyInvoice::where('client_organization_id', $pestOrg->id)->firstOrFail();
+            $this->assertSame(1000000, (int) $invoice->amount_paise);
+
             $this->actingAs($admin)->delete(route('admin.cases.batches.destroy', $batch))
                 ->assertRedirect()->assertSessionHas('success');
+
+            // After deleting the batch, Monthly Invoice must also sync down to ₹0!
+            $invoice->refresh();
+            $this->assertSame(0, (int) $invoice->amount_paise);
 
             $this->assertDatabaseMissing('excel_import_batches', ['id' => $batch->id]);
             $this->assertDatabaseMissing('cases', ['id' => $rajiv->id]);

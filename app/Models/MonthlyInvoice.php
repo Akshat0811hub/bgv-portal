@@ -92,36 +92,43 @@ class MonthlyInvoice extends Model
     }
 
     /**
-     * Adjust an organization's current month invoice by a signed paise delta
-     * when Admin edits case or batch pricing after creation.
+     * Recalculate an organization's current-month invoice amount directly from
+     * its active (non-deleted) cases created this month so History price edits,
+     * single case edits, and case/batch deletions always stay 100% in sync.
      */
-    public static function adjustOrgInvoice(?int $orgId, int $deltaPaise): void
+    public static function syncOrgInvoiceFromCases(?int $orgId): void
     {
-        if (! config('features.enterprise_enabled') || ! $orgId || $deltaPaise === 0) {
+        if (! config('features.enterprise_enabled') || ! $orgId) {
             return;
         }
         if (! Schema::hasTable('monthly_invoices')) {
             return;
         }
 
-        $monthStart = now()->startOfMonth()->toDateString();
+        $monthStart = now()->startOfMonth();
+        $monthEnd = now()->endOfMonth();
+        $monthStartDate = $monthStart->toDateString();
         $hasApprovalCol = Schema::hasColumn('monthly_invoices', 'approval_status');
 
-        DB::transaction(function () use ($orgId, $deltaPaise, $monthStart, $hasApprovalCol) {
+        $activeTotalPaise = (int) Cases::where('client_organization_id', $orgId)
+            ->whereBetween('created_at', [$monthStart, $monthEnd])
+            ->sum('total_price_paise');
+
+        DB::transaction(function () use ($orgId, $activeTotalPaise, $monthStartDate, $hasApprovalCol) {
             $invoice = self::where('client_organization_id', $orgId)
-                ->whereDate('billing_month', $monthStart)
+                ->whereDate('billing_month', $monthStartDate)
                 ->lockForUpdate()
                 ->first();
 
             if ($invoice) {
                 $invoice->update([
-                    'amount_paise' => max(0, (int) $invoice->amount_paise + $deltaPaise),
+                    'amount_paise' => max(0, $activeTotalPaise),
                 ]);
-            } elseif ($deltaPaise > 0) {
+            } elseif ($activeTotalPaise > 0) {
                 $attrs = [
                     'client_organization_id' => $orgId,
-                    'billing_month'          => $monthStart,
-                    'amount_paise'           => $deltaPaise,
+                    'billing_month'          => $monthStartDate,
+                    'amount_paise'           => $activeTotalPaise,
                 ];
                 if ($hasApprovalCol) {
                     $attrs['approval_status'] = 'Approved';
@@ -131,5 +138,13 @@ class MonthlyInvoice extends Model
                 self::create($attrs);
             }
         });
+    }
+
+    /**
+     * Backwards-compatible wrapper that syncs the org invoice from active cases.
+     */
+    public static function adjustOrgInvoice(?int $orgId, int $deltaPaise): void
+    {
+        self::syncOrgInvoiceFromCases($orgId);
     }
 }

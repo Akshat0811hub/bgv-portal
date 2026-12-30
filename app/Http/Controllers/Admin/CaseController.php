@@ -189,6 +189,59 @@ class CaseController extends Controller
             ->with('success', 'Case created successfully! Upload link is ready below. Click "Send Upload Link" to email it to the candidate.');
     }
 
+    public function analyzeBulkFile(Request $request)
+    {
+        $request->validate([
+            'bulk_csv' => 'required|file|max:5120',
+        ]);
+
+        $activeChecks = Check::where('active', true)->get()->keyBy('slug');
+        $validSlugs = $activeChecks->keys()->toArray();
+
+        try {
+            $parsed = app(\App\Services\SmartExcelImporter::class)->parse(
+                $request->file('bulk_csv'),
+                $validSlugs,
+                'from_sheet'
+            );
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            return response()->json([
+                'ok'    => false,
+                'error' => collect($e->errors())->flatten()->first() ?: 'Could not analyze sheet.',
+            ], 422);
+        } catch (\Throwable $e) {
+            return response()->json([
+                'ok'    => false,
+                'error' => $e->getMessage(),
+            ], 422);
+        }
+
+        $countsBySlug = [];
+        foreach ($parsed['rows'] as $row) {
+            foreach (array_keys($row['checks'] ?? []) as $slug) {
+                $countsBySlug[$slug] = ($countsBySlug[$slug] ?? 0) + 1;
+            }
+        }
+
+        $detectedList = [];
+        foreach ($parsed['detected_checks'] as $slug) {
+            $chk = $activeChecks[$slug] ?? null;
+            $detectedList[] = [
+                'slug'          => $slug,
+                'name'          => $chk?->name ?? ucwords(str_replace('_', ' ', $slug)),
+                'count'         => (int) ($countsBySlug[$slug] ?? 0),
+                'default_price' => (int) (($chk?->standard_price_paise ?? 20000) / 100),
+            ];
+        }
+
+        return response()->json([
+            'ok'               => true,
+            'sheet_name'       => $parsed['sheet_name'],
+            'candidates_count' => count($parsed['rows']),
+            'checks'           => $detectedList,
+        ]);
+    }
+
     public function bulkStore(Request $request)
     {
         $validSlugs = Check::where('active', true)->pluck('slug')->toArray();
@@ -289,6 +342,7 @@ class CaseController extends Controller
 
         $cases = Cases::whereIn('id', $data['case_ids'])->get();
         $count = $cases->count();
+        $affectedOrgIds = $cases->pluck('client_organization_id')->filter()->unique()->values();
 
         DB::transaction(function () use ($cases) {
             foreach ($cases as $case) {
@@ -298,6 +352,10 @@ class CaseController extends Controller
                 $case->delete();
             }
         });
+
+        foreach ($affectedOrgIds as $orgId) {
+            \App\Models\MonthlyInvoice::syncOrgInvoiceFromCases((int) $orgId);
+        }
 
         \App\Models\ActivityLog::record(
             'bulk_deleted',
@@ -314,9 +372,12 @@ class CaseController extends Controller
         $orgName = $batch->clientOrganization?->name;
         $deletedCount = 0;
 
-        DB::transaction(function () use ($batch, &$deletedCount) {
+        $affectedOrgIds = collect([$batch->client_organization_id]);
+
+        DB::transaction(function () use ($batch, &$deletedCount, &$affectedOrgIds) {
             $cases = $batch->cases()->get();
             $deletedCount = $cases->count();
+            $affectedOrgIds = $affectedOrgIds->merge($cases->pluck('client_organization_id'))->filter()->unique()->values();
             foreach ($cases as $case) {
                 $case->documents()->delete();
                 $case->checks()->delete();
@@ -325,6 +386,10 @@ class CaseController extends Controller
             }
             $batch->delete();
         });
+
+        foreach ($affectedOrgIds as $orgId) {
+            \App\Models\MonthlyInvoice::syncOrgInvoiceFromCases((int) $orgId);
+        }
 
         \App\Models\ActivityLog::record(
             'batch_deleted',
@@ -531,8 +596,9 @@ class CaseController extends Controller
             }
         });
 
-        foreach ($deltaByOrg as $orgId => $delta) {
-            \App\Models\MonthlyInvoice::adjustOrgInvoice((int) $orgId, (int) $delta);
+        $affectedOrgIds = collect([$batch->client_organization_id])->merge(array_keys($deltaByOrg))->filter()->unique();
+        foreach ($affectedOrgIds as $orgId) {
+            \App\Models\MonthlyInvoice::syncOrgInvoiceFromCases((int) $orgId);
         }
 
         $modeDesc = match ($mode) {
@@ -703,12 +769,16 @@ class CaseController extends Controller
             }
         }
 
+        $orgId = $case->client_organization_id;
+
         DB::transaction(function () use ($case) {
             $case->uploadToken()->delete();
             $case->documents()->delete();
             $case->checks()->delete();
             $case->delete();
         });
+
+        \App\Models\MonthlyInvoice::syncOrgInvoiceFromCases($orgId);
 
         \App\Models\ActivityLog::record(
             'case_deleted',

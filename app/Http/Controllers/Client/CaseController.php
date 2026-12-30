@@ -333,12 +333,16 @@ class CaseController extends Controller
             }
         }
 
+        $orgId = $case->client_organization_id;
+
         DB::transaction(function () use ($case) {
             $case->uploadToken()->delete();
             $case->documents()->delete();
             $case->checks()->delete();
             $case->delete();
         });
+
+        \App\Models\MonthlyInvoice::syncOrgInvoiceFromCases($orgId);
 
         \App\Models\ActivityLog::record(
             'case_deleted',

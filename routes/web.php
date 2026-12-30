@@ -68,6 +68,7 @@ Route::middleware(['auth', AdminMiddleware::class])->prefix('admin')->name('admi
     Route::get('/cases/create', [AdminCase::class, 'create'])->name('cases.create');
     Route::post('/cases', [AdminCase::class, 'store'])->name('cases.store');
     Route::post('/cases/bulk', [AdminCase::class, 'bulkStore'])->name('cases.bulk');
+    Route::post('/cases/bulk/analyze', [AdminCase::class, 'analyzeBulkFile'])->name('cases.bulk.analyze');
     Route::post('/cases/bulk-report', [AdminCase::class, 'bulkDownload'])->name('cases.bulk-report');
     Route::post('/cases/bulk-delete', [AdminCase::class, 'bulkDestroy'])->name('cases.bulk-delete');
     Route::delete('/cases/import-batches/{batch}', [AdminCase::class, 'destroyImportBatch'])->name('cases.batches.destroy');

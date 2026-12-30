@@ -26,7 +26,7 @@
             </div>
             <span class="btn-outline btn-sm">Open Excel Upload ▼</span>
         </summary>
-        <form method="POST" action="{{ route('admin.cases.bulk') }}" enctype="multipart/form-data" class="card-body space-y-4" x-data="{ priceMode: 'flat' }">
+        <form method="POST" action="{{ route('admin.cases.bulk') }}" enctype="multipart/form-data" class="card-body space-y-4" id="admin-bulk-excel-form">
             @csrf
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 <div>
@@ -44,7 +44,7 @@
                 </div>
                 <div>
                     <label class="form-label">Excel (.xlsx) or CSV File <span class="text-red-500">*</span></label>
-                    <input type="file" name="bulk_csv" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required class="form-input !py-1.5">
+                    <input type="file" name="bulk_csv" id="admin-bulk-file-input" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required class="form-input !py-1.5">
                 </div>
                 <div>
                     <label class="form-label">Status Import Mode</label>
@@ -57,41 +57,134 @@
                     <label class="form-label">Target TAT (Days)</label>
                     <input type="number" name="tat_days" value="7" min="1" max="60" class="form-input">
                 </div>
-                <div>
-                    <label class="form-label">Billing / Pricing Mode</label>
-                    <div class="flex items-center gap-2">
-                        <select x-model="priceMode" class="form-select">
-                            <option value="flat">Same Rate / Default</option>
-                            <option value="per_check">Per-Check Price (Aadhaar, PAN, Police…)</option>
-                        </select>
-                        <label class="flex items-center gap-1 text-xs text-slate-700 whitespace-nowrap cursor-pointer">
-                            <input type="hidden" name="apply_gst" value="0">
-                            <input type="checkbox" name="apply_gst" value="1" checked class="rounded text-[#0d9488]">
-                            <span>+18% GST</span>
-                        </label>
+                <div class="flex items-end pb-1">
+                    <label class="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                        <input type="hidden" name="apply_gst" value="0">
+                        <input type="checkbox" name="apply_gst" id="admin-bulk-gst-toggle" value="1" checked class="rounded text-[#0d9488]">
+                        <span>Add 18% GST on Total Bill</span>
+                    </label>
+                </div>
+            </div>
+
+            {{-- Auto-Analyzed Excel Checks & Live Price Calculator --}}
+            <div id="bulk-analyze-status" style="display:none;padding:10px 14px;border-radius:10px;font-size:12px;font-weight:600;"></div>
+
+            <div id="bulk-detected-pricing-box" style="display:none;background:#f0fdfa;border:1px solid #99f6e4;border-radius:12px;padding:14px;">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                    <div>
+                        <div id="bulk-detected-heading" class="text-xs font-bold text-[#0f2044]">Detected Checks in Your Sheet</div>
+                        <div class="text-[11px] text-[#475569]">Enter ₹ price for each check below — total will auto-calculate for all candidates (skipping NA/blank)</div>
+                    </div>
+                    <div id="bulk-live-total-badge" style="background:#0f2044;color:#ffffff;padding:6px 12px;border-radius:8px;font-size:12px;font-weight:700;">
+                        Estimated Total: ₹0.00
                     </div>
                 </div>
+                <div id="bulk-detected-checks-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5"></div>
             </div>
 
-            <div x-show="priceMode === 'flat'" class="max-w-xs">
-                <label class="form-label">Flat Per-Check Price (₹) <span class="text-xs text-slate-400 font-normal">(Optional)</span></label>
-                <input type="number" step="0.01" min="0" name="per_check_price_rupees" value="{{ old('per_check_price_rupees') }}" placeholder="e.g. 250 (leave blank for default)" class="form-input">
-            </div>
+            <script>
+            (function () {
+                var fileInput = document.getElementById('admin-bulk-file-input');
+                var statusBox = document.getElementById('bulk-analyze-status');
+                var pricingBox = document.getElementById('bulk-detected-pricing-box');
+                var heading = document.getElementById('bulk-detected-heading');
+                var grid = document.getElementById('bulk-detected-checks-grid');
+                var totalBadge = document.getElementById('bulk-live-total-badge');
+                var gstToggle = document.getElementById('admin-bulk-gst-toggle');
+                var analyzeUrl = @json(route('admin.cases.bulk.analyze'));
+                var csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
 
-            <div x-show="priceMode === 'per_check'" style="display:none;background:#f0fdfa;border:1px solid #99f6e4;border-radius:12px;padding:12px;">
-                <div class="text-xs font-bold text-[#0f2044] mb-2">Enter Price (₹) for Each Check — Portal will auto-total every candidate based on their checks!</div>
-                <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
-                    @foreach($checks as $chk)
-                        <div class="bg-white rounded-lg p-2 border border-slate-200">
-                            <label class="block text-[11px] font-semibold text-[#0f2044] truncate mb-1" title="{{ $chk->name }}">{{ $chk->name }}</label>
-                            <input type="number" step="0.01" min="0" name="check_prices[{{ $chk->slug }}]"
-                                   value="{{ old('check_prices.' . $chk->slug) }}"
-                                   placeholder="₹ e.g. {{ (int) (($chk->standard_price_paise ?? 20000) / 100) }}"
-                                   class="form-input !py-1 !text-xs">
-                        </div>
-                    @endforeach
-                </div>
-            </div>
+                function recalcTotal() {
+                    var inputs = grid.querySelectorAll('input[data-check-count]');
+                    var subtotal = 0;
+                    inputs.forEach(function (inp) {
+                        var count = parseInt(inp.getAttribute('data-check-count') || '0', 10);
+                        var rate = parseFloat(inp.value);
+                        if (!isNaN(rate) && rate >= 0) {
+                            subtotal += count * rate;
+                        }
+                    });
+                    var gst = (gstToggle && gstToggle.checked) ? (subtotal * 0.18) : 0;
+                    var grand = subtotal + gst;
+                    totalBadge.textContent = 'Subtotal: ₹' + subtotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+                        + (gst > 0 ? ' + GST ₹' + gst.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '')
+                        + ' = Total: ₹' + grand.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                }
+
+                if (gstToggle) gstToggle.addEventListener('change', recalcTotal);
+
+                if (fileInput) {
+                    fileInput.addEventListener('change', function () {
+                        var file = fileInput.files && fileInput.files[0];
+                        if (!file) return;
+
+                        pricingBox.style.display = 'none';
+                        grid.innerHTML = '';
+                        statusBox.style.display = 'block';
+                        statusBox.style.background = '#eff6ff';
+                        statusBox.style.color = '#1d4ed8';
+                        statusBox.style.border = '1px solid #bfdbfe';
+                        statusBox.textContent = 'Analyzing "' + file.name + '" to detect checks…';
+
+                        var fd = new FormData();
+                        fd.append('bulk_csv', file);
+
+                        fetch(analyzeUrl, {
+                            method: 'POST',
+                            headers: { 'X-CSRF-TOKEN': csrf, 'Accept': 'application/json' },
+                            body: fd
+                        })
+                        .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+                        .then(function (res) {
+                            if (!res.ok || !res.data.ok) {
+                                statusBox.style.background = '#fef2f2';
+                                statusBox.style.color = '#b91c1c';
+                                statusBox.style.border = '1px solid #fecaca';
+                                statusBox.textContent = res.data.error || 'Could not analyze sheet.';
+                                return;
+                            }
+
+                            var checks = res.data.checks || [];
+                            if (checks.length === 0) {
+                                statusBox.style.background = '#fffbeb';
+                                statusBox.style.color = '#92400e';
+                                statusBox.style.border = '1px solid #fde68a';
+                                statusBox.textContent = 'Found ' + res.data.candidates_count + ' candidates, but no check columns in Row 1. Please tick checks manually below.';
+                                return;
+                            }
+
+                            statusBox.style.display = 'none';
+                            heading.textContent = 'Sheet Analyzed: ' + res.data.candidates_count + ' candidates · ' + checks.length + ' checks detected';
+                            grid.innerHTML = '';
+                            checks.forEach(function (chk) {
+                                var card = document.createElement('div');
+                                card.style.cssText = 'background:#ffffff;border:1px solid #cbd5e1;border-radius:10px;padding:10px;';
+                                card.innerHTML =
+                                    '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px;">' +
+                                        '<span style="font-size:12px;font-weight:700;color:#0f2044;">' + chk.name + '</span>' +
+                                        '<span style="font-size:10px;font-weight:700;background:#e0f2fe;color:#0369a1;padding:2px 7px;border-radius:9999px;">' + chk.count + ' checks</span>' +
+                                    '</div>' +
+                                    '<input type="number" step="0.01" min="0" name="check_prices[' + chk.slug + ']" data-check-count="' + chk.count + '" value="' + chk.default_price + '" placeholder="₹ per check" class="form-input !py-1.5 !text-xs">';
+                                grid.appendChild(card);
+                            });
+
+                            grid.querySelectorAll('input[data-check-count]').forEach(function (inp) {
+                                inp.addEventListener('input', recalcTotal);
+                            });
+
+                            pricingBox.style.display = 'block';
+                            recalcTotal();
+                        })
+                        .catch(function () {
+                            statusBox.style.background = '#fef2f2';
+                            statusBox.style.color = '#b91c1c';
+                            statusBox.style.border = '1px solid #fecaca';
+                            statusBox.textContent = 'Could not analyze sheet automatically. You can still submit directly.';
+                        });
+                    });
+                }
+            })();
+            </script>
             <div>
                 <label class="form-label">
                     Additional / Fallback Checks
