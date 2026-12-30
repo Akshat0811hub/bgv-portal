@@ -242,19 +242,21 @@ class RecruiterProductivityTest extends TestCase
             @unlink($allNaPath);
         }
 
-        // Case 3: Blank cell when another check IS filled => skipped cleanly + .00 stripped from Aadhaar/Phone/Police
+        // Case 3: Blank cell when another check IS filled => skipped cleanly + .00 stripped + Vendor Verification auto-detected
         $selectivePath = $this->createMinimalXlsx([
-            ['Name', 'Contact', 'Physical Address Verification', 'CRC', 'PAN', 'Aadhaar Card', 'Police Verification'],
-            ['Candidate A', '9999999991.00', 'Done', 'NA', '', '123456789012.00', '456789.00'],
-            ['Candidate B', '9999999992.00', '', 'Pending', 'Not Applicable', 'NA', 'NA'],
+            ['Name', 'Contact', 'Physical Address Verification', 'CRC', 'PAN', 'Aadhaar Card', 'Police Verification', 'Vendor Verification'],
+            ['Candidate A', '9999999991.00', 'Done', 'NA', '', '123456789012.00', '456789.00', 'NA'],
+            ['Candidate B', '9999999992.00', '', 'Pending', 'Not Applicable', 'NA', 'NA', 'Done'],
         ]);
 
         try {
             $upload = new UploadedFile($selectivePath, 'selective.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', null, true);
 
             $this->actingAs($admin)->post(route('admin.cases.bulk'), [
-                'bulk_csv'    => $upload,
-                'status_mode' => 'from_sheet',
+                'bulk_csv'     => $upload,
+                'status_mode'  => 'from_sheet',
+                'check_prices' => ['vendor_verification' => 750],
+                'apply_gst'    => 0,
             ])->assertRedirect(route('admin.cases.index'))->assertSessionHas('success');
 
             $candA = Cases::where('candidate_name', 'Candidate A')->with('checks')->firstOrFail();
@@ -264,7 +266,8 @@ class RecruiterProductivityTest extends TestCase
 
             $candB = Cases::where('candidate_name', 'Candidate B')->with('checks')->firstOrFail();
             $this->assertSame('9999999992', $candB->candidate_phone);
-            $this->assertSame(['court_record_check'], $candB->checks->pluck('check_type')->all());
+            $this->assertEqualsCanonicalizing(['court_record_check', 'vendor_verification'], $candB->checks->pluck('check_type')->all());
+            $this->assertSame(75000, $candB->checks->firstWhere('check_type', 'vendor_verification')->price_paise);
         } finally {
             @unlink($selectivePath);
         }

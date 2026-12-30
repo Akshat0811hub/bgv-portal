@@ -97,6 +97,18 @@ class Cases extends Model
                     $table->timestamps();
                 });
             }
+            if (\Illuminate\Support\Facades\Schema::hasTable('checks') && ! Check::where('slug', 'vendor_verification')->exists()) {
+                $attrs = [
+                    'name'   => 'Vendor Verification',
+                    'slug'   => 'vendor_verification',
+                    'schema' => config('checks.Vendor Verification', []),
+                    'active' => true,
+                ];
+                if (\Illuminate\Support\Facades\Schema::hasColumn('checks', 'standard_price_paise')) {
+                    $attrs['standard_price_paise'] = 50000;
+                }
+                Check::create($attrs);
+            }
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::warning('Cases::ensureSchemaColumns skipped: ' . $e->getMessage());
         }

@@ -191,6 +191,7 @@ class CaseController extends Controller
 
     public function analyzeBulkFile(Request $request)
     {
+        Cases::ensureSchemaColumns();
         $request->validate([
             'bulk_csv' => 'required|file|max:5120',
         ]);

@@ -367,6 +367,22 @@ class SmartExcelImporter
             return $data;
         }
 
+        if ($slug === 'vendor_verification') {
+            $gstin = preg_match('/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/', strtoupper(trim($cellVal)))
+                ? strtoupper(trim($cellVal))
+                : null;
+            $self = array_filter([
+                'vendorName' => $ctx['name'] ?? null,
+                'gstin'      => $gstin,
+                'pan'        => $ctx['pan'] ?: null,
+                'address'    => $ctx['address'] ?: null,
+            ], fn ($v) => $v !== null && $v !== '');
+            if (! empty($self)) {
+                $data['_self'] = $self;
+            }
+            return $data;
+        }
+
         if ($slug === 'drug_panel_tests') {
             $self = array_filter([
                 'candidateName' => $ctx['name'] ?? null,
@@ -463,6 +479,10 @@ class SmartExcelImporter
             }
         }
 
+        if ($slug === 'vendor_verification' && preg_match('/^[0-9]{2}[a-z]{5}[0-9]{4}[a-z][1-9a-z]z[0-9a-z]$/', $v)) {
+            return true;
+        }
+
         return false;
     }
 
@@ -517,6 +537,11 @@ class SmartExcelImporter
             if (preg_match('/^[A-Za-z0-9][A-Za-z0-9\/\-_]{4,35}$/', trim($cellVal)) && preg_match('/\d/', $cellVal)) {
                 return true;
             }
+        }
+
+        // GSTIN inside Vendor Verification column
+        if ($slug === 'vendor_verification' && preg_match('/^[0-9]{2}[a-z]{5}[0-9]{4}[a-z][1-9a-z]z[0-9a-z]$/', $v)) {
+            return true;
         }
 
         // Known status phrases
@@ -752,6 +777,13 @@ class SmartExcelImporter
         if (preg_match('/\b(directorship|din\s*check|mca\s*check)\b/', $h)) {
             if ($has('directorship_check')) {
                 return ['slug' => 'directorship_check', 'mode' => null];
+            }
+        }
+
+        // Vendor Verification (typo-tolerant, excludes plain "Vendor Name")
+        if (preg_match('/\b(vendor|supplier)\s*(verif|verfi|check|bgv|audit|due|kyc|screen)\b/', $h)) {
+            if ($has('vendor_verification')) {
+                return ['slug' => 'vendor_verification', 'mode' => null];
             }
         }
 

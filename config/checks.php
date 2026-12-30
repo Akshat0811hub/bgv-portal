@@ -187,6 +187,16 @@ return [
         ],
     ],
 
+    'Vendor Verification' => [
+        '_self' => [
+            ['name' => 'vendorName',          'label' => 'Vendor / Company Name'],
+            ['name' => 'gstin',               'label' => 'GSTIN / Registration Number'],
+            ['name' => 'pan',                 'label' => 'Business PAN'],
+            ['name' => 'address',             'label' => 'Office / Site Address'],
+            ['name' => '_file',               'label' => 'Upload Vendor Documents', 'type' => 'file'],
+        ],
+    ],
+
     'Other Documents' => [
         '_self' => [
             ['name' => 'otherVerification',   'label' => 'Specify which verification is requested',
