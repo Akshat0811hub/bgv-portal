@@ -268,6 +268,35 @@ class RecruiterProductivityTest extends TestCase
         } finally {
             @unlink($selectivePath);
         }
+
+        // Case 4: Real-world Pestshields patterns (Received, BCHC/2026/641674, 1206-2002, 09-June, unnamed Address column)
+        $pestPath = $this->createMinimalXlsx([
+            ['', 'Client Name', 'Case Received Date', 'Completion Date', 'Case Rec date', 'Case close date', 'Candidate Name', 'Father Name', 'DOB', '', 'Contact No', 'Aadhaar No', 'Physical Address verification', 'CRC', 'Police Verification', 'PAN', 'Status'],
+            ['1', 'Pestshields', '23-Feb-2026', '23-Feb-2026', '', '', 'Rajiv Kumar', 'Fresh Singh', '15-Jun-1989', 'Hajipur, Milki, Nawada, Bihar - 805130', '9608830620', '', 'Done', 'Done', 'Received', 'Done', 'Report shared'],
+            ['2', 'Pestshields', '19-May-2026', '12-June-2026', '', '', 'Beermani Kumar', 'Ram Fal Ram', '19-Dec-1986', 'Kalyan bigha, DIST: Nalanda, Bihar - 803110', '93083 75609', '954363923844.00', 'Done', 'Done', 'BCHC/2026/641674', 'Done', 'Report shared'],
+            ['6', 'Pestshields', '09-June', '09-June', '', '', 'Abhishek Kumar', 'Suman Mahto', '1206-2002', 'Ptori, Ward No-11, Saharsa, Bihar-852124', '9155564410', '', 'NA', 'NA', 'BCHC/2026/1557373', 'NA', 'Report Shared'],
+        ]);
+
+        try {
+            $upload = new UploadedFile($pestPath, 'pestshields.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', null, true);
+
+            $this->actingAs($admin)->post(route('admin.cases.bulk'), [
+                'new_organization_name' => 'Pestshields',
+                'bulk_csv'              => $upload,
+                'status_mode'           => 'from_sheet',
+            ])->assertRedirect(route('admin.cases.index'))->assertSessionHas('success');
+
+            $rajiv = Cases::where('candidate_name', 'Rajiv Kumar')->with('checks')->firstOrFail();
+            $this->assertSame('Completed - Green (Clear)', $rajiv->status);
+            $this->assertSame('Clear', $rajiv->checks->firstWhere('check_type', 'police_verification')->status);
+            $this->assertSame('805130', $rajiv->checks->firstWhere('check_type', 'address_verification')->form_data['Current Address']['pincode'] ?? null);
+
+            $abhishek = Cases::where('candidate_name', 'Abhishek Kumar')->with('checks')->firstOrFail();
+            $this->assertSame(['police_verification'], $abhishek->checks->pluck('check_type')->all());
+            $this->assertSame('2002-06-12', $abhishek->checks->first()->form_data['_self']['dob'] ?? null);
+        } finally {
+            @unlink($pestPath);
+        }
     }
 
     /**

@@ -69,6 +69,31 @@ class SmartExcelImporter
 
         $detectedSlugs = array_values(array_unique(array_column($checkColumns, 'slug')));
         $rawHeaders = $grid[$headerRowIdx];
+
+        // If no column was explicitly named "Address", check if an unnamed column clearly holds addresses (e.g. contains 6-digit pincodes / commas)
+        if (! isset($columnMap['address'])) {
+            $unnamedCols = [];
+            foreach ($rawHeaders as $cIdx => $hText) {
+                if ($this->cleanText($hText) === '' && ! isset($checkColumns[$cIdx])) {
+                    $unnamedCols[] = $cIdx;
+                }
+            }
+            foreach ($unnamedCols as $uIdx) {
+                $addrHits = 0;
+                $sampleEnd = min(count($grid), $headerRowIdx + 8);
+                for ($sr = $headerRowIdx + 1; $sr < $sampleEnd; $sr++) {
+                    $sampleVal = $this->cleanMultiline($grid[$sr][$uIdx] ?? '');
+                    if (strlen($sampleVal) >= 18 && (preg_match('/\b\d{6}\b/', $sampleVal) || substr_count($sampleVal, ',') >= 2)) {
+                        $addrHits++;
+                    }
+                }
+                if ($addrHits >= 2) {
+                    $columnMap['address'] = $uIdx;
+                    break;
+                }
+            }
+        }
+
         $rows = [];
         $confusionErrors = [];
 
@@ -123,13 +148,13 @@ class SmartExcelImporter
 
             $address = isset($columnMap['address']) ? $this->cleanMultiline($rawRow[$columnMap['address']] ?? '') : '';
 
-            $startRaw = isset($columnMap['case_start_date']) ? $this->cleanText($rawRow[$columnMap['case_start_date']] ?? '') : '';
+            $startRaw = $this->firstNonEmptyCell($rawRow, (array) ($columnMap['case_start_date_cols'] ?? []));
             $caseStartDate = $startRaw !== '' ? $this->parseDate($startRaw) : null;
             if ($startRaw !== '' && $caseStartDate === null && ! $this->isSkippedCheckValue($startRaw)) {
                 $confusionErrors[] = "Row {$excelRowNum} ({$name}): Case Rec / Start Date '{$startRaw}' is not a valid date. Please use format like 25-Sep-2026 or 2026-09-25.";
             }
 
-            $closedRaw = isset($columnMap['report_closed_date']) ? $this->cleanText($rawRow[$columnMap['report_closed_date']] ?? '') : '';
+            $closedRaw = $this->firstNonEmptyCell($rawRow, (array) ($columnMap['report_closed_date_cols'] ?? []));
             $reportClosedDate = $closedRaw !== '' ? $this->parseDate($closedRaw) : null;
             if ($closedRaw !== '' && $reportClosedDate === null && ! $this->isSkippedCheckValue($closedRaw)) {
                 $confusionErrors[] = "Row {$excelRowNum} ({$name}): Case Closed Date '{$closedRaw}' is not a valid date. Please use format like 29-Sep-2026 or leave blank.";
@@ -379,7 +404,7 @@ class SmartExcelImporter
             if (preg_match('/\b(insuff|insufficiency|doc pending|document pending|hold|on hold|utv|unable to verify)\b/', $v)) {
                 return 'Insufficiency';
             }
-            if (preg_match('/\b(done|clear|cleared|verified|green|complete|completed|report shared|shared|closed|ok|pass|passed|positive)\b/', $v)) {
+            if (preg_match('/\b(done|clear|cleared|verified|received|green|complete|completed|report shared|shared|closed|ok|pass|passed|positive)\b/', $v)) {
                 return 'Clear';
             }
             if (preg_match('/\b(in progress|wip|initiated|process|processing|under process|sent|submitted|running)\b/', $v)) {
@@ -436,14 +461,19 @@ class SmartExcelImporter
             return true;
         }
 
-        // Numeric reference / receipt / ID number inside Police Verification column (handles .00)
-        if ($slug === 'police_verification' && preg_match('/^\d{4,20}$/', $this->cleanNumericId($cellVal))) {
-            return true;
+        // Numeric OR alphanumeric reference/certificate number inside Police Verification column (e.g. 316922628347.00 or BCHC/2026/641674)
+        if ($slug === 'police_verification') {
+            if (preg_match('/^\d{4,20}$/', $this->cleanNumericId($cellVal))) {
+                return true;
+            }
+            if (preg_match('/^[A-Za-z0-9][A-Za-z0-9\/\-_]{4,35}$/', trim($cellVal)) && preg_match('/\d/', $cellVal)) {
+                return true;
+            }
         }
 
         // Known status phrases
         return (bool) preg_match(
-            '/\b(done|clear|cleared|verified|green|complete|completed|report shared|shared|closed|pass|passed|positive|in progress|wip|initiated|process|processing|under process|sent|submitted|running|pending|open|new|insuff|insufficiency|doc pending|document pending|hold|on hold|utv|unable to verify|amber|minor|discrepancy|mismatch|red|fake|forged|adverse|negative|fail|failed|rejected|reject)\b/',
+            '/\b(done|clear|cleared|verified|received|green|complete|completed|report shared|shared|closed|pass|passed|positive|in progress|wip|initiated|process|processing|under process|sent|submitted|running|pending|open|new|insuff|insufficiency|doc pending|document pending|hold|on hold|utv|unable to verify|amber|minor|discrepancy|mismatch|red|fake|forged|adverse|negative|fail|failed|rejected|reject)\b/',
             $v
         );
     }
@@ -506,16 +536,16 @@ class SmartExcelImporter
                 'address', 'adress', 'current_address', 'present_address', 'residential_address', 'permanent_address', 'full_address',
             ], true)) {
                 $map['address'] = $idx;
-            } elseif (! isset($map['case_start_date']) && in_array($norm, [
+            } elseif (in_array($norm, [
                 'case_rec', 'case_received', 'case_rec_date', 'case_received_date', 'received_date',
                 'start_date', 'case_start_date', 'initiation_date', 'initiated_date', 'rec_date', 'case_date',
             ], true)) {
-                $map['case_start_date'] = $idx;
-            } elseif (! isset($map['report_closed_date']) && in_array($norm, [
-                'case_closed', 'case_close', 'closed_date', 'case_closed_date', 'report_closed_date',
+                $map['case_start_date_cols'][] = $idx;
+            } elseif (in_array($norm, [
+                'case_closed', 'case_close', 'closed_date', 'case_closed_date', 'case_close_date', 'report_closed_date',
                 'completion_date', 'completed_date', 'closure_date', 'report_date', 'report_shared_date',
             ], true)) {
-                $map['report_closed_date'] = $idx;
+                $map['report_closed_date_cols'][] = $idx;
             } elseif (! isset($map['joining_date']) && in_array($norm, [
                 'joining_date', 'doj', 'date_of_joining', 'join_date',
             ], true)) {
@@ -947,6 +977,16 @@ class SmartExcelImporter
         // Normalize dots/slashes
         $normalized = str_replace('.', '-', $val);
 
+        // Handle missing dash in DDMM-YYYY like "1206-2002" => "12-06-2002"
+        if (preg_match('/^(\d{2})(\d{2})[-\/](\d{4})$/', $normalized, $m)) {
+            $normalized = "{$m[1]}-{$m[2]}-{$m[3]}";
+        }
+
+        // Handle day + month without year like "09-June" or "09-Jun"
+        if (preg_match('/^(\d{1,2})[-\/\s]([A-Za-z]{3,9})$/', $normalized, $m)) {
+            $normalized = "{$m[1]}-{$m[2]}-" . now()->format('Y');
+        }
+
         // Handle DD-MMM-YY like "01-Jan-62" so DOB doesn't jump to 2062
         if (preg_match('/^(\d{1,2})[-\/\s]([A-Za-z]{3,9})[-\/\s](\d{2})$/', $normalized, $m)) {
             $yy = (int) $m[3];
@@ -955,7 +995,7 @@ class SmartExcelImporter
             $normalized = "{$m[1]}-{$m[2]}-{$yyyy}";
         }
 
-        $formats = ['Y-m-d', 'd-M-Y', 'j-M-Y', 'd-m-Y', 'd/m/Y', 'j/n/Y', 'm/d/Y'];
+        $formats = ['Y-m-d', 'd-M-Y', 'j-M-Y', 'd-F-Y', 'j-F-Y', 'd-m-Y', 'j-n-Y', 'd/m/Y', 'j/n/Y', 'm/d/Y', 'n/j/Y'];
         foreach ($formats as $fmt) {
             try {
                 $dt = Carbon::createFromFormat($fmt, $normalized);
@@ -971,6 +1011,18 @@ class SmartExcelImporter
         } catch (\Throwable) {
             return null;
         }
+    }
+
+    protected function firstNonEmptyCell(array $row, array $colIndexes): string
+    {
+        foreach ($colIndexes as $idx) {
+            $val = $this->cleanText($row[$idx] ?? '');
+            if ($val !== '') {
+                return $val;
+            }
+        }
+
+        return '';
     }
 
     protected function cleanText(mixed $raw): string
@@ -1001,8 +1053,8 @@ class SmartExcelImporter
             return '';
         }
 
-        // Remove spaces/dashes around digits while keeping leading + for phone numbers
-        $compact = preg_replace('/[\s\-]+/', '', $s);
+        // Remove spaces/dashes/trailing commas around digits while keeping leading + for phone numbers
+        $compact = preg_replace('/[\s\-,]+/', '', $s);
 
         // Strip trailing ".00", ".0", etc. without float precision loss
         if (preg_match('/^\+?\d+\.0+$/', $compact)) {
