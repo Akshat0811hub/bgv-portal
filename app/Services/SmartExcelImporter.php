@@ -279,11 +279,13 @@ class SmartExcelImporter
             $data['_self'] = [
                 'verificationMode' => $mode ?: 'Physical verification',
             ];
-            if (! empty($ctx['address'])) {
+            $cellIsAddress = strlen($cellVal) >= 15 && (preg_match('/\b\d{6}\b/', $cellVal) || str_contains($cellVal, ','));
+            $addrText = $cellIsAddress ? $cellVal : ($ctx['address'] ?? '');
+            if ($addrText !== '') {
                 $data['Current Address'] = [
-                    'line1' => $ctx['address'],
+                    'line1' => $addrText,
                 ];
-                if (preg_match('/\b(\d{6})\b/', $ctx['address'], $m)) {
+                if (preg_match('/\b(\d{6})\b/', $addrText, $m)) {
                     $data['Current Address']['pincode'] = $m[1];
                 }
             }
@@ -368,11 +370,14 @@ class SmartExcelImporter
         }
 
         if ($slug === 'vendor_verification') {
-            $gstin = preg_match('/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/', strtoupper(trim($cellVal)))
-                ? strtoupper(trim($cellVal))
+            $trimmed = trim($cellVal);
+            $gstin = preg_match('/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/', strtoupper($trimmed))
+                ? strtoupper($trimmed)
                 : null;
+            $isStatusWord = $this->matchStatusKeyword($trimmed) !== null;
+            $vendorName = (! $gstin && ! $isStatusWord && $trimmed !== '') ? $trimmed : ($ctx['name'] ?? null);
             $self = array_filter([
-                'vendorName' => $ctx['name'] ?? null,
+                'vendorName' => $vendorName,
                 'gstin'      => $gstin,
                 'pan'        => $ctx['pan'] ?: null,
                 'address'    => $ctx['address'] ?: null,
@@ -479,8 +484,16 @@ class SmartExcelImporter
             }
         }
 
-        if ($slug === 'vendor_verification' && preg_match('/^[0-9]{2}[a-z]{5}[0-9]{4}[a-z][1-9a-z]z[0-9a-z]$/', $v)) {
+        if ($slug === 'address_verification' && strlen($cellVal) >= 15 && (preg_match('/\b\d{6}\b/', $cellVal) || str_contains($cellVal, ','))) {
             return true;
+        }
+        if ($slug === 'vendor_verification') {
+            if (preg_match('/^[0-9]{2}[a-z]{5}[0-9]{4}[a-z][1-9a-z]z[0-9a-z]$/', $v)) {
+                return true;
+            }
+            if (preg_match('/[a-z]{2,}/', $v)) {
+                return true;
+            }
         }
 
         return false;
@@ -539,8 +552,13 @@ class SmartExcelImporter
             }
         }
 
-        // GSTIN inside Vendor Verification column
-        if ($slug === 'vendor_verification' && preg_match('/^[0-9]{2}[a-z]{5}[0-9]{4}[a-z][1-9a-z]z[0-9a-z]$/', $v)) {
+        // Full address written directly inside Physical Address / Address Verification column
+        if ($slug === 'address_verification' && strlen($cellVal) >= 15 && (preg_match('/\b\d{6}\b/', $cellVal) || str_contains($cellVal, ','))) {
+            return true;
+        }
+
+        // GSTIN or Vendor / Company Name inside Vendor Verification column
+        if ($slug === 'vendor_verification' && (preg_match('/^[0-9]{2}[a-z]{5}[0-9]{4}[a-z][1-9a-z]z[0-9a-z]$/', $v) || preg_match('/[a-z]{2,}/', $v))) {
             return true;
         }
 

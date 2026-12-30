@@ -272,6 +272,39 @@ class RecruiterProductivityTest extends TestCase
             @unlink($selectivePath);
         }
 
+        // Case 3b: Full address inside Physical Address column + Vendor company name inside Vendor Verification column
+        $advitPath = $this->createMinimalXlsx([
+            ['S No.', 'Client Name', 'Case Received Date', 'Case Complete Date', 'Candidate Name', 'Father Name', 'DOB', 'Contact No.', 'Physical Address', 'CRC', 'Aadhaar', 'PAN', 'Education', 'Status', 'Vendor Verification'],
+            ['1', 'AdvitVentures Pvt Ltd', '12.05.2026', '19.05.2026', 'Rahul kumar', 'Rohtash', '15-06-1996', '89303 21932', 'Done', 'Done', 'Done', 'Done', 'Done', 'Completed', 'ACLIPTIQ INDAI SOLAR ENERGY PRIVATE LIMITED'],
+            ['4', 'AdvitVentures Pvt Ltd', '13-Dec-2026', '23.12.2026', 'Ashish Yadav', 'Sukhpal singh', '07-07-1996', '70177 87348', 'House number 202 shankar nagar, KHEKADA PO: kHEKRA dISTRICT: BAGHPAT, UTTAR PRADESH, INDIA, 250101.', 'Done', '620496783778', 'AMYPY4452E', 'NA', 'Completed', ''],
+        ]);
+
+        try {
+            $upload = new UploadedFile($advitPath, 'advit.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', null, true);
+
+            $this->actingAs($admin)->post(route('admin.cases.bulk'), [
+                'new_organization_name' => 'AdvitVentures Pvt Ltd',
+                'bulk_csv'              => $upload,
+                'status_mode'           => 'from_sheet',
+            ])->assertRedirect(route('admin.cases.index'))->assertSessionHas('success');
+
+            $rahul = Cases::where('candidate_name', 'Rahul kumar')->with('checks')->firstOrFail();
+            $this->assertSame('Completed - Green (Clear)', $rahul->status);
+            $this->assertSame('ACLIPTIQ INDAI SOLAR ENERGY PRIVATE LIMITED', $rahul->checks->firstWhere('check_type', 'vendor_verification')->form_data['_self']['vendorName'] ?? null);
+
+            $ashish = Cases::where('candidate_name', 'Ashish Yadav')->with('checks')->firstOrFail();
+            $this->assertSame('Completed - Green (Clear)', $ashish->status);
+            $this->assertSame('250101', $ashish->checks->firstWhere('check_type', 'address_verification')->form_data['Current Address']['pincode'] ?? null);
+            $this->assertNull($ashish->checks->firstWhere('check_type', 'education_verification_1'));
+            $this->assertNull($ashish->checks->firstWhere('check_type', 'vendor_verification'));
+
+            // Clean up Advit batch so remaining count assertions stay exact
+            $advitBatch = \App\Models\ExcelImportBatch::where('file_name', 'advit.xlsx')->firstOrFail();
+            $this->actingAs($admin)->delete(route('admin.cases.batches.destroy', $advitBatch));
+        } finally {
+            @unlink($advitPath);
+        }
+
         // Case 4: Real-world Pestshields patterns (Received, BCHC/2026/641674, 1206-2002, 09-June, unnamed Address column, Prem 4/4 with blank Status)
         $pestPath = $this->createMinimalXlsx([
             ['', 'Client Name', 'Case Received Date', 'Completion Date', 'Case Rec date', 'Case close date', 'Candidate Name', 'Father Name', 'DOB', '', 'Contact No', 'Aadhaar No', 'Physical Address verification', 'CRC', 'Police Verification', 'PAN', 'Status'],
