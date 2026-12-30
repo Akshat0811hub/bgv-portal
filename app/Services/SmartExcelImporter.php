@@ -68,12 +68,40 @@ class SmartExcelImporter
         }
 
         $detectedSlugs = array_values(array_unique(array_column($checkColumns, 'slug')));
+        $rawHeaders = $grid[$headerRowIdx];
         $rows = [];
+        $confusionErrors = [];
 
         for ($r = $headerRowIdx + 1; $r < count($grid); $r++) {
             $rawRow = $grid[$r];
+            $excelRowNum = $r + 1;
+
+            // Skip completely empty rows
+            $hasAnyContent = false;
+            foreach ($rawRow as $cell) {
+                if ($this->cleanText($cell) !== '') {
+                    $hasAnyContent = true;
+                    break;
+                }
+            }
+            if (! $hasAnyContent) {
+                continue;
+            }
+
             $name = $this->cleanText($rawRow[$columnMap['candidate_name']] ?? '');
             if ($name === '') {
+                // Only flag as an error if candidate-like data (phone, email, or a check value) is present
+                $hasCandidateSignals = (isset($columnMap['candidate_phone']) && $this->cleanText($rawRow[$columnMap['candidate_phone']] ?? '') !== '')
+                    || (isset($columnMap['candidate_email']) && $this->cleanText($rawRow[$columnMap['candidate_email']] ?? '') !== '');
+                foreach ($checkColumns as $colIdx => $_meta) {
+                    if ($this->cleanText($rawRow[$colIdx] ?? '') !== '') {
+                        $hasCandidateSignals = true;
+                        break;
+                    }
+                }
+                if ($hasCandidateSignals) {
+                    $confusionErrors[] = "Row {$excelRowNum}: Candidate Name is missing, but other data is filled. Please enter the candidate's Name or remove this row.";
+                }
                 continue;
             }
 
@@ -86,10 +114,27 @@ class SmartExcelImporter
             $email = isset($columnMap['candidate_email']) ? $this->cleanText($rawRow[$columnMap['candidate_email']] ?? '') : '';
             $phone = isset($columnMap['candidate_phone']) ? $this->cleanPhone($rawRow[$columnMap['candidate_phone']] ?? '') : '';
             $father = isset($columnMap['candidate_father_name']) ? $this->cleanText($rawRow[$columnMap['candidate_father_name']] ?? '') : '';
-            $dob = isset($columnMap['dob']) ? $this->parseDate($rawRow[$columnMap['dob']] ?? '', isDob: true) : null;
+
+            $dobRaw = isset($columnMap['dob']) ? $this->cleanText($rawRow[$columnMap['dob']] ?? '') : '';
+            $dob = $dobRaw !== '' ? $this->parseDate($dobRaw, isDob: true) : null;
+            if ($dobRaw !== '' && $dob === null && ! $this->isSkippedCheckValue($dobRaw)) {
+                $confusionErrors[] = "Row {$excelRowNum} ({$name}): DOB '{$dobRaw}' could not be understood. Please use a valid date (e.g. 01-Jan-1992 or 1992-01-01) or leave blank.";
+            }
+
             $address = isset($columnMap['address']) ? $this->cleanMultiline($rawRow[$columnMap['address']] ?? '') : '';
-            $caseStartDate = isset($columnMap['case_start_date']) ? $this->parseDate($rawRow[$columnMap['case_start_date']] ?? '') : null;
-            $reportClosedDate = isset($columnMap['report_closed_date']) ? $this->parseDate($rawRow[$columnMap['report_closed_date']] ?? '') : null;
+
+            $startRaw = isset($columnMap['case_start_date']) ? $this->cleanText($rawRow[$columnMap['case_start_date']] ?? '') : '';
+            $caseStartDate = $startRaw !== '' ? $this->parseDate($startRaw) : null;
+            if ($startRaw !== '' && $caseStartDate === null && ! $this->isSkippedCheckValue($startRaw)) {
+                $confusionErrors[] = "Row {$excelRowNum} ({$name}): Case Rec / Start Date '{$startRaw}' is not a valid date. Please use format like 25-Sep-2026 or 2026-09-25.";
+            }
+
+            $closedRaw = isset($columnMap['report_closed_date']) ? $this->cleanText($rawRow[$columnMap['report_closed_date']] ?? '') : '';
+            $reportClosedDate = $closedRaw !== '' ? $this->parseDate($closedRaw) : null;
+            if ($closedRaw !== '' && $reportClosedDate === null && ! $this->isSkippedCheckValue($closedRaw)) {
+                $confusionErrors[] = "Row {$excelRowNum} ({$name}): Case Closed Date '{$closedRaw}' is not a valid date. Please use format like 29-Sep-2026 or leave blank.";
+            }
+
             $joiningDate = isset($columnMap['joining_date']) ? $this->parseDate($rawRow[$columnMap['joining_date']] ?? '') : null;
             $prioRaw = isset($columnMap['priority']) ? strtolower($this->cleanText($rawRow[$columnMap['priority']] ?? '')) : 'normal';
             $priority = str_contains($prioRaw, 'urgent') || str_contains($prioRaw, 'high') ? 'Urgent' : 'Normal';
@@ -98,15 +143,39 @@ class SmartExcelImporter
             $aadhaarVal = isset($columnMap['aadhaar_value']) ? $this->cleanText($rawRow[$columnMap['aadhaar_value']] ?? '') : '';
             $panVal = isset($columnMap['pan_value']) ? strtoupper($this->cleanText($rawRow[$columnMap['pan_value']] ?? '')) : '';
 
+            // Check whether ANY check column in this row has a non-blank value
+            $rowHasAnyNonBlankCheckCell = false;
+            foreach ($checkColumns as $colIdx => $_meta) {
+                if ($this->cleanText($rawRow[$colIdx] ?? '') !== '') {
+                    $rowHasAnyNonBlankCheckCell = true;
+                    break;
+                }
+            }
+
             // Build per-row checks from detected check columns
             $rowChecks = [];
             foreach ($checkColumns as $colIdx => $meta) {
                 $cellVal = $this->cleanText($rawRow[$colIdx] ?? '');
+                $colLabel = $this->cleanText($rawHeaders[$colIdx] ?? $meta['slug']);
+
+                // Rule 1: Explicit NA / No / Nil / - / Not Applicable => NEVER add this check for this candidate
                 if ($this->isSkippedCheckValue($cellVal)) {
                     continue;
                 }
 
+                // Rule 2: Blank cell when other check columns ARE filled for this row => treat as not applicable (skip)
+                if ($cellVal === '' && $rowHasAnyNonBlankCheckCell) {
+                    continue;
+                }
+
                 $slug = $meta['slug'];
+
+                // Rule 3: Detect confusing / unrecognized cell values instead of silently guessing
+                if ($cellVal !== '' && ! $this->isRecognizedCheckCellValue($cellVal, $slug)) {
+                    $confusionErrors[] = "Row {$excelRowNum} ({$name}) — Column '{$colLabel}' has unclear value '{$cellVal}'. Please clarify: use Done / Clear / Pending / In Progress / Insufficiency / Discrepancy / Yes, or write NA to skip this check.";
+                    continue;
+                }
+
                 $checkStatus = $statusMode === 'from_sheet'
                     ? $this->mapCheckStatus($cellVal, $overallStatusRaw)
                     : 'Pending';
@@ -135,6 +204,7 @@ class SmartExcelImporter
             }
 
             $rows[] = [
+                'excel_row'             => $excelRowNum,
                 'candidate_name'        => Str::limit($name, 150, ''),
                 'candidate_email'       => filter_var($email, FILTER_VALIDATE_EMAIL) ? $email : null,
                 'candidate_phone'       => $phone !== '' ? Str::limit($phone, 20, '') : null,
@@ -153,6 +223,14 @@ class SmartExcelImporter
             ];
         }
 
+        if (! empty($confusionErrors)) {
+            $preview = array_slice($confusionErrors, 0, 5);
+            $extra = count($confusionErrors) > 5 ? ' (+' . (count($confusionErrors) - 5) . ' more issues)' : '';
+            throw ValidationException::withMessages([
+                'bulk_csv' => 'Sheet needs clarification before importing: ' . implode(' | ', $preview) . $extra,
+            ]);
+        }
+
         if (empty($rows)) {
             throw ValidationException::withMessages(['bulk_csv' => 'No valid candidate rows found in the uploaded file.']);
         }
@@ -161,6 +239,7 @@ class SmartExcelImporter
             'rows'            => $rows,
             'detected_checks' => $detectedSlugs,
             'sheet_name'      => $sheetName,
+            'headers'         => array_values(array_filter(array_map(fn ($h) => $this->cleanText($h), $rawHeaders))),
         ];
     }
 
@@ -308,7 +387,51 @@ class SmartExcelImporter
     protected function isSkippedCheckValue(string $cellVal): bool
     {
         $v = strtolower(trim($cellVal));
-        return in_array($v, ['na', 'n/a', 'n.a.', 'no', 'not applicable', 'not required', '-', '--', '0', 'false'], true);
+        $v = preg_replace('/\s+/', ' ', $v);
+
+        return in_array($v, [
+            'na', 'n/a', 'n.a.', 'n.a', 'n / a',
+            'no', 'nil', 'none', 'skip', 'x', 'n/r', 'n.r.',
+            'not applicable', 'not required', 'not needed', 'not req', 'not reqd',
+            '-', '--', '---', '—', '0', 'false',
+        ], true);
+    }
+
+    /**
+     * Check whether a non-empty check cell value is clearly understood (a known status,
+     * an affirmative marker like Yes/1/✓, or a valid ID value for Aadhaar/PAN).
+     * Anything unclear triggers a clear confusion error asking the user what to do.
+     */
+    protected function isRecognizedCheckCellValue(string $cellVal, string $slug): bool
+    {
+        $v = strtolower(trim($cellVal));
+        $v = preg_replace('/\s+/', ' ', $v);
+
+        // Known affirmative / trigger values
+        if (in_array($v, ['yes', 'y', '1', 'true', 'required', 'req', 'ok', '✓', '✔'], true)) {
+            return true;
+        }
+
+        // Valid Aadhaar number directly inside Aadhaar column
+        if ($slug === 'aadhaar_card' && preg_match('/^\d{12}$/', preg_replace('/[\s\-]+/', '', $v))) {
+            return true;
+        }
+
+        // Valid PAN number directly inside PAN column
+        if ($slug === 'pan_card' && preg_match('/^[a-z]{5}\d{4}[a-z]$/', $v)) {
+            return true;
+        }
+
+        // Valid 12-digit UAN directly inside UAN column
+        if ($slug === 'uan' && preg_match('/^\d{12}$/', preg_replace('/[\s\-]+/', '', $v))) {
+            return true;
+        }
+
+        // Known status phrases
+        return (bool) preg_match(
+            '/\b(done|clear|cleared|verified|green|complete|completed|report shared|shared|closed|pass|passed|positive|in progress|wip|initiated|process|processing|under process|sent|submitted|running|pending|open|new|insuff|insufficiency|doc pending|document pending|hold|on hold|utv|unable to verify|amber|minor|discrepancy|mismatch|red|fake|forged|adverse|negative|fail|failed|rejected|reject)\b/',
+            $v
+        );
     }
 
     /**

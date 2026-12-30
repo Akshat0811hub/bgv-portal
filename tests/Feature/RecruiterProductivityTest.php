@@ -189,6 +189,84 @@ class RecruiterProductivityTest extends TestCase
         }
     }
 
+    public function test_smart_excel_importer_skips_na_and_blank_checks_and_flags_confusing_values(): void
+    {
+        $admin = User::create([
+            'name'        => 'Admin',
+            'email'       => 'admin-na@orbitverify.test',
+            'password'    => 'password123',
+            'role'        => 'admin',
+            'is_verified' => true,
+        ]);
+
+        // Case 1: Unclear value ("Maybe later") under CRC should stop import with clear error and 0 cases created
+        $confusingPath = $this->createMinimalXlsx([
+            ['Name', 'Contact', 'Physical Address Verification', 'CRC', 'PAN'],
+            ['Rajanna', '9845870829', 'Done', 'Maybe later', 'NA'],
+        ]);
+
+        try {
+            $upload = new UploadedFile($confusingPath, 'confusing.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', null, true);
+
+            $response = $this->actingAs($admin)->post(route('admin.cases.bulk'), [
+                'bulk_csv'    => $upload,
+                'status_mode' => 'from_sheet',
+            ]);
+
+            $response->assertSessionHasErrors('bulk_csv');
+            $this->assertStringContainsString('Row 2 (Rajanna)', session('errors')->first('bulk_csv'));
+            $this->assertStringContainsString('Maybe later', session('errors')->first('bulk_csv'));
+            $this->assertDatabaseCount('cases', 0);
+        } finally {
+            @unlink($confusingPath);
+        }
+
+        // Case 2: All-NA row should stop import with clear error and 0 cases created
+        $allNaPath = $this->createMinimalXlsx([
+            ['Name', 'Contact', 'Physical Address Verification', 'CRC'],
+            ['Prakash', '6362168946', 'NA', 'Not Required'],
+        ]);
+
+        try {
+            $upload = new UploadedFile($allNaPath, 'allna.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', null, true);
+
+            $response = $this->actingAs($admin)->post(route('admin.cases.bulk'), [
+                'bulk_csv'    => $upload,
+                'status_mode' => 'from_sheet',
+            ]);
+
+            $response->assertSessionHasErrors('bulk_csv');
+            $this->assertStringContainsString('Row 2 (Prakash)', session('errors')->first('bulk_csv'));
+            $this->assertDatabaseCount('cases', 0);
+        } finally {
+            @unlink($allNaPath);
+        }
+
+        // Case 3: Blank cell when another check IS filled => skipped cleanly (only filled non-NA checks attached)
+        $selectivePath = $this->createMinimalXlsx([
+            ['Name', 'Contact', 'Physical Address Verification', 'CRC', 'PAN'],
+            ['Candidate A', '9999999991', 'Done', 'NA', ''],
+            ['Candidate B', '9999999992', '', 'Pending', 'Not Applicable'],
+        ]);
+
+        try {
+            $upload = new UploadedFile($selectivePath, 'selective.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', null, true);
+
+            $this->actingAs($admin)->post(route('admin.cases.bulk'), [
+                'bulk_csv'    => $upload,
+                'status_mode' => 'from_sheet',
+            ])->assertRedirect(route('admin.cases.index'))->assertSessionHas('success');
+
+            $candA = Cases::where('candidate_name', 'Candidate A')->with('checks')->firstOrFail();
+            $this->assertSame(['address_verification'], $candA->checks->pluck('check_type')->all());
+
+            $candB = Cases::where('candidate_name', 'Candidate B')->with('checks')->firstOrFail();
+            $this->assertSame(['court_record_check'], $candB->checks->pluck('check_type')->all());
+        } finally {
+            @unlink($selectivePath);
+        }
+    }
+
     /**
      * Build a genuine minimal .xlsx file using ZipArchive for testing.
      *

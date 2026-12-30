@@ -45,8 +45,24 @@ trait HandlesBulkCasesAndZip
         $detectedSlugs = $parsed['detected_checks'];
 
         if (empty($detectedSlugs) && empty($manualSlugs)) {
+            $headerPreview = ! empty($parsed['headers']) ? ' Found headers: [' . implode(', ', array_slice($parsed['headers'], 0, 12)) . '].' : '';
             throw ValidationException::withMessages([
-                'checks' => 'No verification check columns were detected in your sheet header. Please select at least one check below.',
+                'checks' => 'No verification check columns were recognized in your sheet header.' . $headerPreview . ' Either rename a check column (e.g. Physical Address Verification, CRC, Aadhaar, PAN, Employment 1, Education 1, CIBIL, UAN) or tick at least one check manually below.',
+            ]);
+        }
+
+        // Pre-validate that every candidate row has at least one applicable check (not all NA) before inserting anything
+        $allNaRows = [];
+        foreach ($rows as $row) {
+            if (empty($row['checks']) && empty($manualSlugs)) {
+                $rNum = $row['excel_row'] ?? '?';
+                $allNaRows[] = "Row {$rNum} ({$row['candidate_name']})";
+            }
+        }
+        if (! empty($allNaRows)) {
+            $sample = implode(', ', array_slice($allNaRows, 0, 5));
+            throw ValidationException::withMessages([
+                'bulk_csv' => "Sheet needs clarification: {$sample} has 'NA' / blank for ALL verification checks, so no check can be added to their profile. Please set at least one check (or remove those rows / select a fallback check below).",
             ]);
         }
 
