@@ -90,4 +90,46 @@ class MonthlyInvoice extends Model
             }
         });
     }
+
+    /**
+     * Adjust an organization's current month invoice by a signed paise delta
+     * when Admin edits case or batch pricing after creation.
+     */
+    public static function adjustOrgInvoice(?int $orgId, int $deltaPaise): void
+    {
+        if (! config('features.enterprise_enabled') || ! $orgId || $deltaPaise === 0) {
+            return;
+        }
+        if (! Schema::hasTable('monthly_invoices')) {
+            return;
+        }
+
+        $monthStart = now()->startOfMonth()->toDateString();
+        $hasApprovalCol = Schema::hasColumn('monthly_invoices', 'approval_status');
+
+        DB::transaction(function () use ($orgId, $deltaPaise, $monthStart, $hasApprovalCol) {
+            $invoice = self::where('client_organization_id', $orgId)
+                ->whereDate('billing_month', $monthStart)
+                ->lockForUpdate()
+                ->first();
+
+            if ($invoice) {
+                $invoice->update([
+                    'amount_paise' => max(0, (int) $invoice->amount_paise + $deltaPaise),
+                ]);
+            } elseif ($deltaPaise > 0) {
+                $attrs = [
+                    'client_organization_id' => $orgId,
+                    'billing_month'          => $monthStart,
+                    'amount_paise'           => $deltaPaise,
+                ];
+                if ($hasApprovalCol) {
+                    $attrs['approval_status'] = 'Approved';
+                    $attrs['approved_at'] = now();
+                    $attrs['approved_by'] = auth()->id();
+                }
+                self::create($attrs);
+            }
+        });
+    }
 }

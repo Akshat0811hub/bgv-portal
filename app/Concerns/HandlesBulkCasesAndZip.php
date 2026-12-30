@@ -33,6 +33,8 @@ trait HandlesBulkCasesAndZip
         int $tatDays,
         string $statusMode,
         bool $autoApproveBill,
+        ?int $perCheckPricePaise = null,
+        bool $applyGst = true,
     ): array {
         Cases::ensureSchemaColumns();
 
@@ -80,6 +82,7 @@ trait HandlesBulkCasesAndZip
         ]);
 
         $created = 0;
+        $grandTotalPaise = 0;
 
         foreach ($rows as $row) {
             // Merge sheet-detected checks with manually ticked checks
@@ -112,14 +115,20 @@ trait HandlesBulkCasesAndZip
             }
 
             $slugsForCase = array_keys($rowChecks);
-            $usedPackage = $hasPackage && count(array_intersect($slugsForCase, $packageSlugs)) > 0;
+            $useCustomPerCheck = $perCheckPricePaise !== null;
+            $usedPackage = ! $useCustomPerCheck && $hasPackage && count(array_intersect($slugsForCase, $packageSlugs)) > 0;
             $packagePricePaise = $usedPackage ? (int) $organization->package_price_paise : 0;
             $additionalPricePaise = 0;
             $checkPayloads = [];
 
             foreach ($rowChecks as $slug => $meta) {
-                $isAdditional = ! ($hasPackage && in_array($slug, $packageSlugs, true));
-                $pricePaise = $isAdditional ? (int) ($activeChecks[$slug]->standard_price_paise ?? 20000) : 0;
+                if ($useCustomPerCheck) {
+                    $isAdditional = true;
+                    $pricePaise = max(0, $perCheckPricePaise);
+                } else {
+                    $isAdditional = ! ($hasPackage && in_array($slug, $packageSlugs, true));
+                    $pricePaise = $isAdditional ? (int) ($activeChecks[$slug]->standard_price_paise ?? 20000) : 0;
+                }
                 if ($isAdditional) {
                     $additionalPricePaise += $pricePaise;
                 }
@@ -139,7 +148,7 @@ trait HandlesBulkCasesAndZip
                 ];
             }
 
-            $gstPaise = (int) round(($packagePricePaise + $additionalPricePaise) * 0.18);
+            $gstPaise = $applyGst ? (int) round(($packagePricePaise + $additionalPricePaise) * 0.18) : 0;
             $totalPricePaise = $packagePricePaise + $additionalPricePaise + $gstPaise;
 
             $case = DB::transaction(function () use (
@@ -195,6 +204,7 @@ trait HandlesBulkCasesAndZip
             }, attempts: 5);
 
             MonthlyInvoice::recordCaseBill($case, autoApprove: $autoApproveBill);
+            $grandTotalPaise += $totalPricePaise;
             $created++;
         }
 
@@ -209,18 +219,20 @@ trait HandlesBulkCasesAndZip
 
         $orgLabel = $organization ? " for {$organization->name}" : '';
         $checksSummary = implode(', ', array_map(fn ($s) => ucwords(str_replace('_', ' ', $s)), $batch->detected_checks ?? []));
+        $billNote = $grandTotalPaise > 0 ? ' · Total Bill: ₹' . number_format($grandTotalPaise / 100, 2) : '';
         \App\Models\ActivityLog::record(
             'bulk_imported',
             "Imported {$created} " . Str::plural('case', $created) . " from {$batch->file_name}{$orgLabel}",
-            $checksSummary !== '' ? "Checks: {$checksSummary}" : null,
+            ($checksSummary !== '' ? "Checks: {$checksSummary}" : '') . $billNote,
             $createdByUserId,
         );
 
         return [
-            'created'         => $created,
-            'detected_checks' => $detectedSlugs,
-            'sheet_name'      => $parsed['sheet_name'],
-            'batch_id'        => $batch->id,
+            'created'           => $created,
+            'detected_checks'   => $detectedSlugs,
+            'sheet_name'        => $parsed['sheet_name'],
+            'batch_id'          => $batch->id,
+            'total_price_paise' => $grandTotalPaise,
         ];
     }
 

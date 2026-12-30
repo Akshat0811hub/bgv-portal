@@ -373,6 +373,41 @@
             </div>
         </div>
 
+        {{-- Case Billing / Pricing Editor --}}
+        @if(config('features.enterprise_enabled'))
+        <div class="card">
+            <div class="card-header flex items-center justify-between">
+                <h3 class="font-semibold text-[#0f2044]">Case Billing / Pricing</h3>
+                <span class="text-xs font-bold text-[#0d9488]">₹{{ number_format(($case->total_price_paise ?? 0) / 100, 2) }}</span>
+            </div>
+            <div class="card-body">
+                <form method="POST" action="{{ route('admin.cases.pricing', $case) }}" class="space-y-3">
+                    @csrf @method('PATCH')
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="form-label">Package (₹)</label>
+                            <input type="number" step="0.01" min="0" name="package_price_rupees"
+                                   value="{{ number_format(($case->package_price_paise ?? 0) / 100, 2, '.', '') }}"
+                                   class="form-input">
+                        </div>
+                        <div>
+                            <label class="form-label">Checks / Add-on (₹)</label>
+                            <input type="number" step="0.01" min="0" name="additional_price_rupees"
+                                   value="{{ number_format(($case->additional_price_paise ?? 0) / 100, 2, '.', '') }}"
+                                   class="form-input">
+                        </div>
+                    </div>
+                    <label class="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                        <input type="hidden" name="apply_gst" value="0">
+                        <input type="checkbox" name="apply_gst" value="1" @checked(($case->gst_paise ?? 0) > 0 || ($case->total_price_paise ?? 0) === 0) class="rounded text-[#0d9488]">
+                        <span>Apply 18% GST (Current GST: ₹{{ number_format(($case->gst_paise ?? 0) / 100, 2) }})</span>
+                    </label>
+                    <button type="submit" class="btn-teal btn-sm w-full justify-center">Update Case Price (Sync Billing)</button>
+                </form>
+            </div>
+        </div>
+        @endif
+
         {{-- Overall Case Status & Executive Notes --}}
         <div class="card">
             <div class="card-header"><h3 class="font-semibold text-[#0f2044]">Case Status &amp; Executive Notes</h3></div>

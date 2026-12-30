@@ -57,6 +57,17 @@
                     <label class="form-label">Target TAT (Days)</label>
                     <input type="number" name="tat_days" value="7" min="1" max="60" class="form-input">
                 </div>
+                <div>
+                    <label class="form-label">Per-Check Price (₹) <span class="text-xs text-slate-400 font-normal">(Optional)</span></label>
+                    <div class="flex items-center gap-2">
+                        <input type="number" step="0.01" min="0" name="per_check_price_rupees" value="{{ old('per_check_price_rupees') }}" placeholder="e.g. 250" class="form-input">
+                        <label class="flex items-center gap-1 text-xs text-slate-700 whitespace-nowrap cursor-pointer">
+                            <input type="hidden" name="apply_gst" value="0">
+                            <input type="checkbox" name="apply_gst" value="1" checked class="rounded text-[#0d9488]">
+                            <span>+18% GST</span>
+                        </label>
+                    </div>
+                </div>
             </div>
             <div>
                 <label class="form-label">

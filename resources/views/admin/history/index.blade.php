@@ -25,8 +25,8 @@
                     <th>File Name</th>
                     <th>Organization</th>
                     <th>Active Cases</th>
-                    <th>Detected Checks</th>
-                    <th>Uploaded By</th>
+                    <th>Total Bill</th>
+                    <th>Edit Rate (₹/Check)</th>
                     <th>Date &amp; Time</th>
                     <th class="text-right">Action</th>
                 </tr>
@@ -34,13 +34,29 @@
             <tbody>
                 @forelse($importBatches as $batch)
                 <tr>
-                    <td class="font-semibold text-sm text-[#0f2044]">{{ $batch->file_name }}</td>
+                    <td>
+                        <div class="font-semibold text-sm text-[#0f2044]">{{ $batch->file_name }}</div>
+                        <div class="text-[11px] text-[#64748b]">{{ collect($batch->detected_checks ?? [])->map(fn ($s) => ucwords(str_replace('_', ' ', $s)))->implode(', ') ?: '—' }}</div>
+                    </td>
                     <td class="text-sm text-[#475569]">{{ $batch->clientOrganization->name ?? '—' }}</td>
                     <td class="text-sm font-bold text-[#0f2044]">{{ $batch->cases_count }}</td>
-                    <td class="text-xs text-[#64748b]">
-                        {{ collect($batch->detected_checks ?? [])->map(fn ($s) => ucwords(str_replace('_', ' ', $s)))->implode(', ') ?: '—' }}
+                    <td class="text-sm font-bold text-[#0d9488] whitespace-nowrap">₹{{ number_format(((int) ($batch->cases_sum_total_price_paise ?? 0)) / 100, 2) }}</td>
+                    <td>
+                        <form method="POST" action="{{ route('admin.cases.batches.pricing', $batch) }}" class="flex items-center gap-1.5">
+                            @csrf @method('PATCH')
+                            <input type="number" step="0.01" min="0" name="per_check_price_rupees" placeholder="₹/chk" required
+                                   style="width:78px;padding:4px 6px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px;">
+                            <label class="flex items-center gap-1 text-[11px] text-slate-600 whitespace-nowrap cursor-pointer">
+                                <input type="hidden" name="apply_gst" value="0">
+                                <input type="checkbox" name="apply_gst" value="1" checked class="rounded text-[#0d9488]">
+                                <span>GST</span>
+                            </label>
+                            <button type="submit"
+                                    style="background:#f0fdfa;color:#0f766e;border:1px solid #99f6e4;padding:4px 8px;border-radius:6px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;">
+                                Update ₹
+                            </button>
+                        </form>
                     </td>
-                    <td class="text-xs text-[#475569]">{{ $batch->importedBy->name ?? 'System' }}</td>
                     <td class="text-xs text-[#64748b] whitespace-nowrap">{{ $batch->created_at->format('d M Y, h:i A') }}</td>
                     <td class="text-right">
                         <form method="POST" action="{{ route('admin.cases.batches.destroy', $batch) }}"
@@ -102,8 +118,9 @@
                         'case_created'  => ['label' => 'Case Added',  'bg' => '#eff6ff', 'color' => '#1d4ed8', 'border' => '#bfdbfe'],
                         'batch_deleted' => ['label' => 'Excel Deleted','bg' => '#fef2f2', 'color' => '#b91c1c', 'border' => '#fecaca'],
                         'bulk_deleted'  => ['label' => 'Bulk Deleted', 'bg' => '#fef2f2', 'color' => '#b91c1c', 'border' => '#fecaca'],
-                        'case_deleted'  => ['label' => 'Case Deleted', 'bg' => '#fff7ed', 'color' => '#c2410c', 'border' => '#fed7aa'],
-                        default         => ['label' => ucwords(str_replace('_', ' ', $log->action)), 'bg' => '#f1f5f9', 'color' => '#334155', 'border' => '#cbd5e1'],
+                        'case_deleted'    => ['label' => 'Case Deleted',   'bg' => '#fff7ed', 'color' => '#c2410c', 'border' => '#fed7aa'],
+                        'pricing_updated' => ['label' => 'Price Updated',  'bg' => '#fefce8', 'color' => '#a16207', 'border' => '#fde047'],
+                        default           => ['label' => ucwords(str_replace('_', ' ', $log->action)), 'bg' => '#f1f5f9', 'color' => '#334155', 'border' => '#cbd5e1'],
                     };
                 @endphp
                 <tr>

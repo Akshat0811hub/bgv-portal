@@ -16,6 +16,7 @@ class HistoryController extends Controller
 
         $importBatches = ExcelImportBatch::with(['clientOrganization', 'importedBy'])
             ->withCount('cases')
+            ->withSum('cases', 'total_price_paise')
             ->latest()
             ->limit(30)
             ->get();

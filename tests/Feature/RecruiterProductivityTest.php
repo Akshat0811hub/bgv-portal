@@ -282,9 +282,11 @@ class RecruiterProductivityTest extends TestCase
             $upload = new UploadedFile($pestPath, 'pestshields.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', null, true);
 
             $this->actingAs($admin)->post(route('admin.cases.bulk'), [
-                'new_organization_name' => 'Pestshields',
-                'bulk_csv'              => $upload,
-                'status_mode'           => 'from_sheet',
+                'new_organization_name'  => 'Pestshields',
+                'bulk_csv'               => $upload,
+                'status_mode'            => 'from_sheet',
+                'per_check_price_rupees' => 250,
+                'apply_gst'              => 1,
             ])->assertRedirect(route('admin.cases.index'))->assertSessionHas('success');
 
             $rajiv = Cases::where('candidate_name', 'Rajiv Kumar')->with('checks')->firstOrFail();
@@ -301,7 +303,7 @@ class RecruiterProductivityTest extends TestCase
             $this->assertSame(['police_verification'], $abhishek->checks->pluck('check_type')->all());
             $this->assertSame('2002-06-12', $abhishek->checks->first()->form_data['_self']['dob'] ?? null);
 
-            // Prem: Aadhaar (number) + Address (Done) + CRC (Done) + PAN (number), Police = NA (skipped) => 4/4 Completed!
+            // Prem: Aadhaar (number) + Address (Done) + CRC (Done) + PAN (number), Police = NA (skipped) => 4/4 Completed @ ₹250/check + 18% GST = ₹1,180!
             $prem = Cases::where('candidate_name', 'Prem Pandurang Gajbhiye')->with('checks')->firstOrFail();
             $this->assertSame('Completed - Green (Clear)', $prem->status);
             $this->assertCount(4, $prem->checks);
@@ -309,11 +311,30 @@ class RecruiterProductivityTest extends TestCase
             $this->assertTrue($prem->checks->every(fn ($c) => $c->status === 'Clear'));
             $this->assertSame('518947088253', $prem->checks->firstWhere('check_type', 'aadhaar_card')->form_data['_self']['aadhaar_number'] ?? null);
             $this->assertSame('EBOPG3373R', $prem->checks->firstWhere('check_type', 'pan_card')->form_data['_self']['pan_number'] ?? null);
+            $this->assertSame(100000, $prem->additional_price_paise);
+            $this->assertSame(18000, $prem->gst_paise);
+            $this->assertSame(118000, $prem->total_price_paise);
 
-            // Verify Excel Import History batch was recorded & 1-click batch delete removes all 4 cases
+            // Edit single case price (Prem -> ₹1,500 without GST)
+            $this->actingAs($admin)->patch(route('admin.cases.pricing', $prem), [
+                'package_price_rupees'    => 0,
+                'additional_price_rupees' => 1500,
+                'apply_gst'               => 0,
+            ])->assertRedirect()->assertSessionHas('success');
+            $prem->refresh();
+            $this->assertSame(150000, $prem->total_price_paise);
+
+            // Verify Excel Import History batch was recorded & batch-wide per-check price update works
             $batch = \App\Models\ExcelImportBatch::where('file_name', 'pestshields.xlsx')->firstOrFail();
             $this->assertSame(4, $batch->cases_count);
             $this->assertSame($batch->id, $rajiv->import_batch_id);
+
+            $this->actingAs($admin)->patch(route('admin.cases.batches.pricing', $batch), [
+                'per_check_price_rupees' => 300,
+                'apply_gst'              => 0,
+            ])->assertRedirect()->assertSessionHas('success');
+            $prem->refresh();
+            $this->assertSame(120000, $prem->total_price_paise); // 4 checks * ₹300 = ₹1,200
 
             $this->actingAs($admin)->delete(route('admin.cases.batches.destroy', $batch))
                 ->assertRedirect()->assertSessionHas('success');

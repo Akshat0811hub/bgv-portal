@@ -71,7 +71,9 @@ Route::middleware(['auth', AdminMiddleware::class])->prefix('admin')->name('admi
     Route::post('/cases/bulk-report', [AdminCase::class, 'bulkDownload'])->name('cases.bulk-report');
     Route::post('/cases/bulk-delete', [AdminCase::class, 'bulkDestroy'])->name('cases.bulk-delete');
     Route::delete('/cases/import-batches/{batch}', [AdminCase::class, 'destroyImportBatch'])->name('cases.batches.destroy');
+    Route::patch('/cases/import-batches/{batch}/pricing', [AdminCase::class, 'updateBatchPricing'])->name('cases.batches.pricing');
     Route::get('/cases/{case}', [AdminCase::class, 'show'])->name('cases.show');
+    Route::patch('/cases/{case}/pricing', [AdminCase::class, 'updatePricing'])->name('cases.pricing');
     Route::delete('/cases/{case}', [AdminCase::class, 'destroy'])->name('cases.destroy');
     Route::get('/cases/{case}/report', [AdminCase::class, 'report'])->name('cases.report');
     Route::post('/cases/{case}/email-report', [AdminCase::class, 'emailReport'])->name('cases.email-report');

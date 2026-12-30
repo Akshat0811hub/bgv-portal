@@ -201,6 +201,8 @@ class CaseController extends Controller
             'checks.*'               => ['string', 'in:'.implode(',', $validSlugs)],
             'tat_days'               => 'nullable|integer|min:1|max:60',
             'status_mode'            => 'nullable|in:from_sheet,pending',
+            'per_check_price_rupees' => 'nullable|numeric|min:0|max:100000',
+            'apply_gst'              => 'nullable|boolean',
         ]);
 
         try {
@@ -216,6 +218,11 @@ class CaseController extends Controller
                 $organization = ClientOrganization::find($data['client_organization_id']);
             }
 
+            $perCheckPaise = array_key_exists('per_check_price_rupees', $data) && $data['per_check_price_rupees'] !== null && $data['per_check_price_rupees'] !== ''
+                ? (int) round(((float) $data['per_check_price_rupees']) * 100)
+                : null;
+            $applyGst = $request->has('apply_gst') ? (bool) $request->boolean('apply_gst') : true;
+
             $result = $this->importBulkCasesFromFile(
                 file: $request->file('bulk_csv'),
                 organization: $organization,
@@ -224,6 +231,8 @@ class CaseController extends Controller
                 tatDays: (int) ($data['tat_days'] ?? 7),
                 statusMode: (string) ($data['status_mode'] ?? 'from_sheet'),
                 autoApproveBill: true,
+                perCheckPricePaise: $perCheckPaise,
+                applyGst: $applyGst,
             );
         } catch (\Illuminate\Validation\ValidationException $e) {
             throw $e;
@@ -236,12 +245,15 @@ class CaseController extends Controller
         }
 
         $orgNote = $organization ? " for {$organization->name}" : '';
+        $billNote = ($result['total_price_paise'] ?? 0) > 0
+            ? ' Total Bill: ₹' . number_format($result['total_price_paise'] / 100, 2) . ($applyGst ? ' (incl. 18% GST).' : '.')
+            : '';
         $detectedNote = ! empty($result['detected_checks'])
             ? ' Auto-detected checks from sheet: ' . implode(', ', array_map(fn ($s) => ucwords(str_replace('_', ' ', $s)), $result['detected_checks'])) . '.'
             : '';
 
         return redirect()->route('admin.cases.index')
-            ->with('success', "Smart Excel/CSV import complete: {$result['created']} " . Str::plural('case', $result['created']) . " created{$orgNote}." . $detectedNote);
+            ->with('success', "Smart Excel/CSV import complete: {$result['created']} " . Str::plural('case', $result['created']) . " created{$orgNote}." . $billNote . $detectedNote);
     }
 
     public function bulkDownload(Request $request)
@@ -312,6 +324,97 @@ class CaseController extends Controller
         );
 
         return back()->with('success', "Deleted Excel import '{$fileName}' along with {$deletedCount} " . Str::plural('case', $deletedCount) . '.');
+    }
+
+    public function updatePricing(Request $request, Cases $case)
+    {
+        Cases::ensureSchemaColumns();
+        $data = $request->validate([
+            'package_price_rupees'    => 'nullable|numeric|min:0|max:1000000',
+            'additional_price_rupees' => 'nullable|numeric|min:0|max:1000000',
+            'apply_gst'               => 'nullable|boolean',
+        ]);
+
+        $oldTotal = (int) ($case->total_price_paise ?? 0);
+        $packagePaise = (int) round(((float) ($data['package_price_rupees'] ?? 0)) * 100);
+        $additionalPaise = (int) round(((float) ($data['additional_price_rupees'] ?? 0)) * 100);
+        $applyGst = (bool) $request->boolean('apply_gst');
+        $subtotal = $packagePaise + $additionalPaise;
+        $gstPaise = $applyGst ? (int) round($subtotal * 0.18) : 0;
+        $newTotal = $subtotal + $gstPaise;
+
+        $case->update([
+            'package_price_paise'    => $packagePaise,
+            'additional_price_paise' => $additionalPaise,
+            'gst_paise'              => $gstPaise,
+            'total_price_paise'      => $newTotal,
+        ]);
+
+        \App\Models\MonthlyInvoice::adjustOrgInvoice($case->client_organization_id, $newTotal - $oldTotal);
+        \App\Models\ActivityLog::record(
+            'pricing_updated',
+            "Updated billing for {$case->case_number} ({$case->candidate_name}) to ₹" . number_format($newTotal / 100, 2),
+            'Previous: ₹' . number_format($oldTotal / 100, 2) . ($applyGst ? ' · incl. 18% GST' : ' · No GST'),
+        );
+
+        return back()->with('success', 'Case pricing updated to ₹' . number_format($newTotal / 100, 2) . ' (Monthly Billing synced).');
+    }
+
+    public function updateBatchPricing(Request $request, ExcelImportBatch $batch)
+    {
+        Cases::ensureSchemaColumns();
+        $data = $request->validate([
+            'per_check_price_rupees' => 'required|numeric|min:0|max:100000',
+            'apply_gst'              => 'nullable|boolean',
+        ]);
+
+        $perCheckPaise = (int) round(((float) $data['per_check_price_rupees']) * 100);
+        $applyGst = (bool) $request->boolean('apply_gst');
+        $deltaByOrg = [];
+        $newGrandTotal = 0;
+        $updatedCases = 0;
+
+        DB::transaction(function () use ($batch, $perCheckPaise, $applyGst, &$deltaByOrg, &$newGrandTotal, &$updatedCases) {
+            $cases = $batch->cases()->with('checks')->get();
+            foreach ($cases as $case) {
+                $oldTotal = (int) ($case->total_price_paise ?? 0);
+                $checkCount = $case->checks->count();
+                foreach ($case->checks as $chk) {
+                    $chk->update([
+                        'is_additional' => true,
+                        'price_paise'   => $perCheckPaise,
+                    ]);
+                }
+                $subtotal = $checkCount * $perCheckPaise;
+                $gstPaise = $applyGst ? (int) round($subtotal * 0.18) : 0;
+                $newTotal = $subtotal + $gstPaise;
+
+                $case->update([
+                    'package_price_paise'    => 0,
+                    'additional_price_paise' => $subtotal,
+                    'gst_paise'              => $gstPaise,
+                    'total_price_paise'      => $newTotal,
+                ]);
+
+                if ($case->client_organization_id) {
+                    $deltaByOrg[$case->client_organization_id] = ($deltaByOrg[$case->client_organization_id] ?? 0) + ($newTotal - $oldTotal);
+                }
+                $newGrandTotal += $newTotal;
+                $updatedCases++;
+            }
+        });
+
+        foreach ($deltaByOrg as $orgId => $delta) {
+            \App\Models\MonthlyInvoice::adjustOrgInvoice((int) $orgId, (int) $delta);
+        }
+
+        \App\Models\ActivityLog::record(
+            'pricing_updated',
+            "Updated pricing for Excel batch '{$batch->file_name}' ({$updatedCases} cases @ ₹" . number_format($perCheckPaise / 100, 2) . '/check)',
+            'New Batch Total: ₹' . number_format($newGrandTotal / 100, 2) . ($applyGst ? ' (incl. 18% GST)' : ' (No GST)'),
+        );
+
+        return back()->with('success', "Updated {$updatedCases} cases in '{$batch->file_name}' at ₹" . number_format($perCheckPaise / 100, 2) . '/check. New Batch Total: ₹' . number_format($newGrandTotal / 100, 2) . '.');
     }
 
     public function emailReport(Cases $case)
