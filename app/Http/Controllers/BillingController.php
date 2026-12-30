@@ -30,6 +30,11 @@ class BillingController extends Controller
         ) {
             Artisan::call('migrate', ['--force' => true]);
         }
+        if (Schema::hasTable('monthly_invoices') && ! Schema::hasColumn('monthly_invoices', 'is_manual')) {
+            Schema::table('monthly_invoices', function (\Illuminate\Database\Schema\Blueprint $table) {
+                $table->boolean('is_manual')->default(false);
+            });
+        }
     }
 
     public function index(Request $request)
@@ -80,6 +85,29 @@ class BillingController extends Controller
             ->get()
             ->keyBy('client_organization_id');
 
+        // Auto-reconcile any non-manual invoice whose stored amount doesn't match active cases (e.g. after deletes or History edits)
+        $reconciledAny = false;
+        foreach ($companies as $co) {
+            $inv = $invoices->get($co->id);
+            $accrualTotal = (int) ($caseAccruals->get($co->id)->total_paise ?? 0);
+            if ($inv && ! $inv->is_manual && $accrualTotal >= 0 && (int) $inv->amount_paise !== $accrualTotal) {
+                $alreadyPaid = (int) ($inv->paid_paise ?? 0);
+                $syncedAmount = max($alreadyPaid, $accrualTotal);
+                if ((int) $inv->amount_paise !== $syncedAmount) {
+                    $inv->update(['amount_paise' => $syncedAmount]);
+                    $reconciledAny = true;
+                }
+            } elseif (! $inv && $accrualTotal > 0) {
+                MonthlyInvoice::syncOrgInvoiceFromCases((int) $co->id, $month, true);
+                $reconciledAny = true;
+            }
+        }
+        if ($reconciledAny) {
+            $invoices = MonthlyInvoice::whereIn('client_organization_id', $companies->modelKeys())
+                ->where('billing_month', '>=', $startDate)->where('billing_month', '<', $nextDate)
+                ->withSum('payments as paid_paise', 'amount_paise')->get()->keyBy('client_organization_id');
+        }
+
         $allChecks = $admin ? Check::where('active', true)->orderBy('id')->get() : collect();
         $monthlyCases = Cases::query()
             ->whereIn('client_organization_id', $companies->modelKeys())
@@ -121,6 +149,7 @@ class BillingController extends Controller
                 'approval_status' => 'Approved',
                 'approved_at' => now(),
                 'approved_by' => $request->user()->id,
+                'is_manual' => true,
             ]);
         } catch (UniqueConstraintViolationException) {
             throw ValidationException::withMessages(['company' => 'This company already has an invoice for the selected month.']);
@@ -155,7 +184,7 @@ class BillingController extends Controller
             throw ValidationException::withMessages(['amount' => 'Invoice amount cannot be less than the amount already paid.']);
         }
 
-        $invoice->update(['amount_paise' => $newAmount]);
+        $invoice->update(['amount_paise' => $newAmount, 'is_manual' => true]);
 
         return redirect()->route('admin.billing.index', ['month' => $invoice->billing_month->format('Y-m')])
             ->with('success', 'Monthly invoice updated.');

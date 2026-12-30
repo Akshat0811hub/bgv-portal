@@ -10,13 +10,14 @@ class MonthlyInvoice extends Model
 {
     protected $fillable = [
         'client_organization_id', 'billing_month', 'amount_paise',
-        'approval_status', 'approved_at', 'approved_by',
+        'approval_status', 'approved_at', 'approved_by', 'is_manual',
     ];
 
     protected $casts = [
         'billing_month' => 'date',
         'amount_paise'  => 'integer',
         'approved_at'   => 'datetime',
+        'is_manual'     => 'boolean',
     ];
 
     public function clientOrganization()
@@ -56,47 +57,15 @@ class MonthlyInvoice extends Model
             return;
         }
 
-        $monthStart = now()->startOfMonth()->toDateString();
-        $hasApprovalCol = Schema::hasColumn('monthly_invoices', 'approval_status');
-
-        DB::transaction(function () use ($case, $monthStart, $autoApprove, $hasApprovalCol) {
-            $invoice = self::where('client_organization_id', $case->client_organization_id)
-                ->whereDate('billing_month', $monthStart)
-                ->lockForUpdate()
-                ->first();
-
-            if ($invoice) {
-                $updates = [
-                    'amount_paise' => (int) $invoice->amount_paise + (int) $case->total_price_paise,
-                ];
-                if ($hasApprovalCol && ! $autoApprove) {
-                    $updates['approval_status'] = 'Pending Approval';
-                    $updates['approved_at'] = null;
-                    $updates['approved_by'] = null;
-                }
-                $invoice->update($updates);
-            } else {
-                $attrs = [
-                    'client_organization_id' => $case->client_organization_id,
-                    'billing_month'          => $monthStart,
-                    'amount_paise'           => (int) $case->total_price_paise,
-                ];
-                if ($hasApprovalCol) {
-                    $attrs['approval_status'] = $autoApprove ? 'Approved' : 'Pending Approval';
-                    $attrs['approved_at'] = $autoApprove ? now() : null;
-                    $attrs['approved_by'] = $autoApprove ? auth()->id() : null;
-                }
-                self::create($attrs);
-            }
-        });
+        self::syncOrgInvoiceFromCases((int) $case->client_organization_id, null, $autoApprove);
     }
 
     /**
-     * Recalculate an organization's current-month invoice amount directly from
-     * its active (non-deleted) cases created this month so History price edits,
-     * single case edits, and case/batch deletions always stay 100% in sync.
+     * Recalculate an organization's invoice amount directly from its active
+     * (non-deleted) cases in that month so History price edits, single case
+     * edits, and case/batch deletions always stay 100% in sync.
      */
-    public static function syncOrgInvoiceFromCases(?int $orgId): void
+    public static function syncOrgInvoiceFromCases(?int $orgId, ?string $monthYm = null, ?bool $autoApprove = null): void
     {
         if (! config('features.enterprise_enabled') || ! $orgId) {
             return;
@@ -105,35 +74,54 @@ class MonthlyInvoice extends Model
             return;
         }
 
-        $monthStart = now()->startOfMonth();
-        $monthEnd = now()->endOfMonth();
-        $monthStartDate = $monthStart->toDateString();
+        $start = $monthYm
+            ? \Illuminate\Support\Carbon::createFromFormat('!Y-m', $monthYm)
+            : now()->startOfMonth();
+        $startDate = $start->toDateString();
+        $nextDate = $start->copy()->addMonth()->toDateString();
+
         $hasApprovalCol = Schema::hasColumn('monthly_invoices', 'approval_status');
+        $hasManualCol = Schema::hasColumn('monthly_invoices', 'is_manual');
 
         $activeTotalPaise = (int) Cases::where('client_organization_id', $orgId)
-            ->whereBetween('created_at', [$monthStart, $monthEnd])
+            ->where('created_at', '>=', $startDate)
+            ->where('created_at', '<', $nextDate)
             ->sum('total_price_paise');
 
-        DB::transaction(function () use ($orgId, $activeTotalPaise, $monthStartDate, $hasApprovalCol) {
+        DB::transaction(function () use ($orgId, $activeTotalPaise, $startDate, $nextDate, $hasApprovalCol, $hasManualCol, $autoApprove) {
             $invoice = self::where('client_organization_id', $orgId)
-                ->whereDate('billing_month', $monthStartDate)
+                ->where('billing_month', '>=', $startDate)
+                ->where('billing_month', '<', $nextDate)
                 ->lockForUpdate()
                 ->first();
 
             if ($invoice) {
-                $invoice->update([
+                $updates = [
                     'amount_paise' => max(0, $activeTotalPaise),
-                ]);
+                ];
+                if ($hasManualCol) {
+                    $updates['is_manual'] = false;
+                }
+                if ($hasApprovalCol && $autoApprove === false) {
+                    $updates['approval_status'] = 'Pending Approval';
+                    $updates['approved_at'] = null;
+                    $updates['approved_by'] = null;
+                }
+                $invoice->update($updates);
             } elseif ($activeTotalPaise > 0) {
                 $attrs = [
                     'client_organization_id' => $orgId,
-                    'billing_month'          => $monthStartDate,
+                    'billing_month'          => $startDate,
                     'amount_paise'           => $activeTotalPaise,
                 ];
+                if ($hasManualCol) {
+                    $attrs['is_manual'] = false;
+                }
                 if ($hasApprovalCol) {
-                    $attrs['approval_status'] = 'Approved';
-                    $attrs['approved_at'] = now();
-                    $attrs['approved_by'] = auth()->id();
+                    $isApproved = $autoApprove !== false;
+                    $attrs['approval_status'] = $isApproved ? 'Approved' : 'Pending Approval';
+                    $attrs['approved_at'] = $isApproved ? now() : null;
+                    $attrs['approved_by'] = $isApproved ? auth()->id() : null;
                 }
                 self::create($attrs);
             }
