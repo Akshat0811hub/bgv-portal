@@ -65,6 +65,15 @@ class DashboardController extends Controller
                 ->get();
         }
 
-        return view('admin.dashboard', compact('stats', 'totalAll', 'cases', 'organizations', 'companyProgress', 'pendingApprovalInvoices'));
+        $pendingEmailDrafts = collect();
+        if (\Illuminate\Support\Facades\Schema::hasTable('email_drafts')) {
+            $pendingEmailDrafts = \App\Models\EmailDraft::with('mailAccount:id,label')
+                ->where('status', 'pending')
+                ->orderByDesc('received_at')
+                ->limit(5)
+                ->get();
+        }
+
+        return view('admin.dashboard', compact('stats', 'totalAll', 'cases', 'organizations', 'companyProgress', 'pendingApprovalInvoices', 'pendingEmailDrafts'));
     }
 }

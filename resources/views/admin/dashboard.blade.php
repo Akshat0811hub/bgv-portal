@@ -54,6 +54,51 @@
 </div>
 @endif
 
+{{-- Pending Email Drafts Pop-Up Modal (when no bill approval popup is blocking) --}}
+@if((!isset($pendingApprovalInvoices) || $pendingApprovalInvoices->isEmpty()) && isset($pendingEmailDrafts) && $pendingEmailDrafts->isNotEmpty())
+<div id="pending-mail-modal"
+     style="position:fixed; inset:0; z-index:9998; background:rgba(15,23,42,0.55); display:flex; align-items:center; justify-content:center; padding:16px;">
+    <div style="background:#ffffff; border-radius:16px; max-width:560px; width:100%; overflow:hidden; box-shadow:0 25px 50px -12px rgba(0,0,0,0.35); border:1px solid #cbd5e1;">
+        <div style="background:linear-gradient(135deg, #0b1f44 0%, #0d9488 100%); color:#ffffff; padding:18px 22px; display:flex; align-items:center; justify-content:space-between; gap:12px;">
+            <div>
+                <div style="font-size:11px; font-weight:700; color:#5eead4; text-transform:uppercase; letter-spacing:0.05em;">New Incoming Emails · Mail Inbox</div>
+                <h2 style="font-size:17px; font-weight:800; margin:4px 0 0; color:#ffffff;">{{ $pendingEmailDrafts->count() }} New Email Request(s) Ready to Initiate</h2>
+            </div>
+            <button type="button" onclick="document.getElementById('pending-mail-modal').style.display='none'"
+                    style="background:rgba(255,255,255,0.15); color:#ffffff; border:none; border-radius:8px; width:30px; height:30px; font-weight:700; cursor:pointer;">✕</button>
+        </div>
+        <div style="padding:18px 22px; max-height:340px; overflow-y:auto;">
+            <div style="display:flex; flex-direction:column; gap:10px;">
+                @foreach($pendingEmailDrafts as $em)
+                @php $ep = $em->parsed_data ?? []; @endphp
+                <div style="border:1px solid #99f6e4; background:#f0fdfa; border-radius:12px; padding:12px 14px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
+                    <div style="min-width:0; flex:1;">
+                        <div style="font-weight:700; font-size:13px; color:#0f2044;">{{ \Illuminate\Support\Str::limit($em->subject ?: '(No Subject)', 60) }}</div>
+                        <div style="font-size:11px; color:#475569; margin-top:2px;">
+                            From: <strong>{{ $em->from_name ?: $em->from_email }}</strong>
+                            @if(!empty($ep['candidate_name'])) · Candidate: <strong>{{ $ep['candidate_name'] }}</strong> @endif
+                            @if(!empty($em->attachments)) · <strong>{{ count($em->attachments) }} PDF/file(s)</strong> @endif
+                        </div>
+                    </div>
+                    <a href="{{ route('admin.mail-inbox.show', $em) }}"
+                       style="background:#0d9488; color:#ffffff; border-radius:8px; padding:7px 12px; font-size:12px; font-weight:700; text-decoration:none; white-space:nowrap;">
+                        Review →
+                    </a>
+                </div>
+                @endforeach
+            </div>
+        </div>
+        <div style="background:#f8fafc; border-top:1px solid #e2e8f0; padding:12px 22px; display:flex; align-items:center; justify-content:space-between;">
+            <a href="{{ route('admin.mail-inbox.index') }}" style="font-size:12px; font-weight:700; color:#0d9488; text-decoration:none;">Open Full Mail Inbox →</a>
+            <button type="button" onclick="document.getElementById('pending-mail-modal').style.display='none'"
+                    style="background:#e2e8f0; color:#334155; border:none; border-radius:8px; padding:7px 14px; font-size:12px; font-weight:600; cursor:pointer;">
+                Dismiss
+            </button>
+        </div>
+    </div>
+</div>
+@endif
+
 {{-- Stats row — clickable status filters --}}
 @php
 $statCards = [

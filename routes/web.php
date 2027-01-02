@@ -52,6 +52,17 @@ Route::middleware('auth')->group(function () {
 Route::middleware(['auth', AdminMiddleware::class])->prefix('admin')->name('admin.')->group(function () {
     Route::get('/dashboard', [AdminDashboard::class, 'index'])->name('dashboard');
     Route::get('/history', [\App\Http\Controllers\Admin\HistoryController::class, 'index'])->name('history.index');
+
+    // Mail Inbox (Email-to-Case)
+    Route::get('/mail-inbox', [\App\Http\Controllers\Admin\MailInboxController::class, 'index'])->name('mail-inbox.index');
+    Route::post('/mail-inbox/accounts', [\App\Http\Controllers\Admin\MailInboxController::class, 'storeAccount'])->name('mail-inbox.accounts.store');
+    Route::delete('/mail-inbox/accounts/{account}', [\App\Http\Controllers\Admin\MailInboxController::class, 'destroyAccount'])->name('mail-inbox.accounts.destroy');
+    Route::post('/mail-inbox/sync', [\App\Http\Controllers\Admin\MailInboxController::class, 'sync'])->name('mail-inbox.sync');
+    Route::get('/mail-inbox/{draft}', [\App\Http\Controllers\Admin\MailInboxController::class, 'show'])->name('mail-inbox.show');
+    Route::get('/mail-inbox/{draft}/attachments/{index}', [\App\Http\Controllers\Admin\MailInboxController::class, 'downloadAttachment'])->name('mail-inbox.attachment');
+    Route::post('/mail-inbox/{draft}/convert', [\App\Http\Controllers\Admin\MailInboxController::class, 'convert'])->name('mail-inbox.convert');
+    Route::post('/mail-inbox/{draft}/ignore', [\App\Http\Controllers\Admin\MailInboxController::class, 'ignore'])->name('mail-inbox.ignore');
+    Route::post('/mail-inbox/{draft}/reopen', [\App\Http\Controllers\Admin\MailInboxController::class, 'reopen'])->name('mail-inbox.reopen');
     Route::get('/billing', [BillingController::class, 'index'])->name('billing.index');
     Route::post('/billing/invoices', [BillingController::class, 'invoice'])->name('billing.invoice');
     Route::put('/billing/invoices/{invoice}', [BillingController::class, 'updateInvoice'])->name('billing.invoice.update');
