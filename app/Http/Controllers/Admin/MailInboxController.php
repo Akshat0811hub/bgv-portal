@@ -97,6 +97,10 @@ class MailInboxController extends Controller
             return back()->with('error', 'Sync finished with errors: ' . implode(' | ', $res['errors']));
         }
 
+        if (($res['initialized_accounts'] ?? 0) > 0 && $res['new_drafts'] === 0) {
+            return back()->with('success', "Tracker initialized for {$res['initialized_accounts']} " . Str::plural('mailbox', $res['initialized_accounts']) . '! Old emails were skipped — from now on, only brand-new incoming emails will be fetched.');
+        }
+
         return back()->with('success', "Synced {$res['synced_accounts']} " . Str::plural('mailbox', $res['synced_accounts']) . " — {$res['new_drafts']} new " . Str::plural('email', $res['new_drafts']) . ' fetched into Mail Inbox.');
     }
 

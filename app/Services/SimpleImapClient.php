@@ -53,48 +53,85 @@ class SimpleImapClient
     }
 
     /**
-     * Fetch the latest N messages from INBOX (most recent first).
+     * Fetch ONLY brand-new messages strictly after $lastUid (UID > $lastUid).
+     * If $lastUid is null (first sync ever), records the current highest UID as baseline
+     * without pulling old historical emails.
      *
-     * @return array<int, array{
-     *     uid: string,
-     *     message_id: string,
-     *     from_name: string,
-     *     from_email: string,
-     *     subject: string,
-     *     date: string,
-     *     body_text: string,
-     *     attachments: array<int, array{name: string, mime: string, content: string}>
-     * }>
+     * @return array{
+     *     initialized: bool,
+     *     max_uid: int,
+     *     messages: array<int, array{
+     *         uid: string,
+     *         message_id: string,
+     *         from_name: string,
+     *         from_email: string,
+     *         subject: string,
+     *         date: string,
+     *         body_text: string,
+     *         attachments: array<int, array{name: string, mime: string, content: string}>
+     *     }>
+     * }
      */
-    public function fetchLatestMessages(int $limit = 15): array
+    public function fetchNewMessagesSinceUid(?int $lastUid, int $limit = 25): array
     {
         $sel = $this->command('SELECT INBOX');
         if (! $this->isOk($sel)) {
             throw new RuntimeException('Could not select INBOX.');
         }
 
-        // Search messages from the last 14 days so we don't scan thousands of old emails
-        $since = now()->subDays(14)->format('d-M-Y');
-        $searchResp = $this->command("UID SEARCH SINCE {$since}");
+        // First-time baseline: grab highest existing UID (via UIDNEXT - 1 or last UID in INBOX) and skip all old emails
+        if ($lastUid === null) {
+            $maxUid = 0;
+            foreach ($sel as $line) {
+                if (preg_match('/\[UIDNEXT\s+(\d+)\]/i', $line, $m)) {
+                    $maxUid = max(0, ((int) $m[1]) - 1);
+                    break;
+                }
+            }
+            if ($maxUid === 0) {
+                $statusResp = $this->command('STATUS INBOX (UIDNEXT)');
+                foreach ($statusResp as $line) {
+                    if (preg_match('/UIDNEXT\s+(\d+)/i', $line, $m)) {
+                        $maxUid = max(0, ((int) $m[1]) - 1);
+                        break;
+                    }
+                }
+            }
+
+            return [
+                'initialized' => true,
+                'max_uid'     => $maxUid,
+                'messages'    => [],
+            ];
+        }
+
+        $nextUid = $lastUid + 1;
+        $searchResp = $this->command("UID SEARCH UID {$nextUid}:*");
         $uids = [];
         foreach ($searchResp as $line) {
             if (preg_match('/^\*\s+SEARCH\s+(.+)$/i', trim($line), $m)) {
-                $uids = preg_split('/\s+/', trim($m[1])) ?: [];
+                foreach (preg_split('/\s+/', trim($m[1])) ?: [] as $u) {
+                    if (ctype_digit($u) && (int) $u > $lastUid) {
+                        $uids[] = (int) $u;
+                    }
+                }
             }
         }
 
         if (empty($uids)) {
-            return [];
+            return [
+                'initialized' => false,
+                'max_uid'     => $lastUid,
+                'messages'    => [],
+            ];
         }
 
-        // Most recent first, capped at $limit
-        $uids = array_slice(array_reverse($uids), 0, max(1, $limit));
+        sort($uids, SORT_NUMERIC);
+        $uids = array_slice($uids, 0, max(1, $limit));
+        $maxUid = max($lastUid, (int) end($uids));
         $messages = [];
 
         foreach ($uids as $uid) {
-            if (! ctype_digit((string) $uid)) {
-                continue;
-            }
             $raw = $this->fetchRawMessage((string) $uid);
             if ($raw === null || $raw === '') {
                 continue;
@@ -105,7 +142,11 @@ class SimpleImapClient
             }
         }
 
-        return $messages;
+        return [
+            'initialized' => false,
+            'max_uid'     => $maxUid,
+            'messages'    => $messages,
+        ];
     }
 
     public function disconnect(): void

@@ -30,6 +30,7 @@ class MailInboxSyncService
             : MailAccount::where('is_active', true)->get();
 
         $syncedAccounts = 0;
+        $initializedAccounts = 0;
         $newDrafts = 0;
         $errors = [];
 
@@ -47,10 +48,21 @@ class MailInboxSyncService
                     $password,
                 );
 
-                $messages = $this->imap->fetchLatestMessages($limitPerAccount);
+                $fetch = $this->imap->fetchNewMessagesSinceUid($account->last_uid, $limitPerAccount);
                 $this->imap->disconnect();
 
-                foreach ($messages as $msg) {
+                if ($fetch['initialized']) {
+                    $account->update([
+                        'last_uid'       => $fetch['max_uid'],
+                        'last_synced_at' => now(),
+                        'last_error'     => null,
+                    ]);
+                    $initializedAccounts++;
+                    $syncedAccounts++;
+                    continue;
+                }
+
+                foreach ($fetch['messages'] as $msg) {
                     $exists = EmailDraft::where('mail_account_id', $account->id)
                         ->where('message_id', $msg['message_id'])
                         ->exists();
@@ -112,6 +124,7 @@ class MailInboxSyncService
                 }
 
                 $account->update([
+                    'last_uid'       => $fetch['max_uid'],
                     'last_synced_at' => now(),
                     'last_error'     => null,
                 ]);
@@ -124,9 +137,10 @@ class MailInboxSyncService
         }
 
         return [
-            'synced_accounts' => $syncedAccounts,
-            'new_drafts'      => $newDrafts,
-            'errors'          => $errors,
+            'synced_accounts'      => $syncedAccounts,
+            'initialized_accounts' => $initializedAccounts,
+            'new_drafts'           => $newDrafts,
+            'errors'               => $errors,
         ];
     }
 }

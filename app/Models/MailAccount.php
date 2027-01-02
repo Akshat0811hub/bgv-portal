@@ -15,6 +15,7 @@ class MailAccount extends Model
         'username',
         'password_encrypted',
         'is_active',
+        'last_uid',
         'last_synced_at',
         'last_error',
     ];
@@ -24,6 +25,7 @@ class MailAccount extends Model
     protected $casts = [
         'imap_port'      => 'integer',
         'is_active'      => 'boolean',
+        'last_uid'       => 'integer',
         'last_synced_at' => 'datetime',
     ];
 

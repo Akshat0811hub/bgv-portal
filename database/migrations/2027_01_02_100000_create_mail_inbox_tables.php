@@ -18,6 +18,7 @@ return new class extends Migration
                 $table->string('username', 255);
                 $table->text('password_encrypted');
                 $table->boolean('is_active')->default(true);
+                $table->unsignedBigInteger('last_uid')->nullable();
                 $table->timestamp('last_synced_at')->nullable();
                 $table->text('last_error')->nullable();
                 $table->timestamps();
